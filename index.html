@@ -1760,7 +1760,7 @@ function monster(kind){
 // Procedural floor themes and lightweight scenery; regenerated each floor.
 // Visible build marker distinguishes the new wooden-wall version from stale tabs.
 const buildTag=document.createElement('span');
-buildTag.textContent='ARM DRIVEN · BUILD 2026-11-17J';
+buildTag.textContent='ARM DRIVEN · BUILD 2026-11-30 MAZE';
 buildTag.style.cssText='position:fixed;left:8px;bottom:8px;z-index:8;font:10px system-ui;color:#c5a883;background:#241b15c9;padding:3px 6px;border-radius:4px;pointer-events:none';
 document.body.appendChild(buildTag);
 const terrainGroup=new THREE.Group();scene.add(terrainGroup);
@@ -1890,29 +1890,33 @@ function terrainForFloor(){
    if(z<n-1&&rand()<.13)open.add(edge(a,a+n));
   }
   const wallMaterial=new THREE.MeshStandardMaterial({color:palette.stone,roughness:.95});
-  const wallGeoX=new THREE.BoxGeometry(1.85,2.7,.38);
-  const wallGeoZ=new THREE.BoxGeometry(.38,2.7,1.85);
-  const segments=[];
-  const addSegment=(x,z,alongX)=>{
-   const wall=new THREE.Mesh(alongX?wallGeoX:wallGeoZ,wallMaterial);
-   wall.position.set(x,1.35,z);terrainGroup.add(wall);segments.push(wall);
-   // Circular collision samples match the existing mobile-friendly collision engine.
-   for(let t=-.72;t<=.72;t+=.36)obstacles.push({x:x+(alongX?t:0),z:z+(alongX?0:t),r:.29});
+  const wallGeometries=new Map();
+  const addSegment=(x,z,alongX,low,high)=>{
+   // Extend edge dividers into the wooden perimeter and overlap interior joints.
+   const length=high-low,mid=(low+high)/2,key=alongX+':'+length;
+   if(!wallGeometries.has(key))wallGeometries.set(key,new THREE.BoxGeometry(alongX?length:.38,2.7,alongX?.38:length));
+   const wall=new THREE.Mesh(wallGeometries.get(key),wallMaterial);
+   wall.position.set(alongX?mid:x,1.35,alongX?z:mid);terrainGroup.add(wall);
+   const samples=Math.ceil(length/.36);
+   for(let i=0;i<=samples;i++){
+    const t=low+length*i/samples;
+    obstacles.push({x:alongX?t:x,z:alongX?z:t,r:.29});
+   }
   };
   for(let z=0;z<n;z++)for(let x=0;x<n;x++){
    const a=z*n+x,cx=first+x*cell,cz=first+z*cell;
    if(x<n-1&&!open.has(edge(a,a+1))){
     const wx=cx+cell/2;
-    addSegment(wx,cz-1.95,false);addSegment(wx,cz+1.95,false);
+    addSegment(wx,cz,false,z===0?-24.35:cz-cell/2-.19,z===n-1?24.35:cz+cell/2+.19);
    }
    if(z<n-1&&!open.has(edge(a,a+n))){
     const wz=cz+cell/2;
-    addSegment(cx-1.95,wz,true);addSegment(cx+1.95,wz,true);
+    addSegment(cx,wz,true,x===0?-24.35:cx-cell/2-.19,x===n-1?24.35:cx+cell/2+.19);
    }
   }
   // Maze walls share geometry/material to limit GPU allocations on phones.
  }
- // Interior dividers intentionally omitted; the wooden perimeter encloses the arena.
+ // The wooden perimeter encloses the arena on all floors.
  // Keep all scenery footprints separate, including non-solid decorations.
  const sceneryFootprints=[];
  const canPlaceScenery=(x,z,r)=>Math.abs(x)+r<24&&Math.abs(z)+r<24&&
