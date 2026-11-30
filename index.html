@@ -1977,7 +1977,7 @@ function findMonsterPath(x,z,tx,tz){
 function navigateMonster(e,dt){
  const p=e.obj.position,tx=hero.position.x,tz=hero.position.z;
  const d=Math.hypot(tx-p.x,tz-p.z),side=e.strafeSign||1;
- if((e.weaponType==='bow'||e.kind==='spider')&&d<4.8&&d>.1){
+ if((e.weaponType==='bow'||e.kind==='spider')&&d<4.8&&d>.1&&combatLineClear(p.x,p.z,tx,tz,.04)){
   const ax=(p.x-tx)/d,az=(p.z-tz)/d;
   moveWithCollision(e.obj,(ax*.8-az*side*.6)*e.speed*dt,(az*.8+ax*side*.6)*e.speed*dt,.45);return;
  }
@@ -2393,8 +2393,8 @@ function updateMonsterShots(dt){
   const t=denom>0?THREE.MathUtils.clamp(((hero.position.x-from.x)*dx+(hero.position.z-from.z)*dz)/denom,0,1):0;
   const hit=Math.hypot(from.x+t*dx-hero.position.x,from.z+t*dz-hero.position.z)<.72;
   const blocked=!combatLineClear(from.x,from.z,to.x,to.z,.04)||Math.abs(to.x)>23.5||Math.abs(to.z)>23.5;
-  if(hit&&!blocked){
-   if(p.web&&invuln<=0&&running){webRootTime=Math.max(webRootTime,2.2);dashTime=0}
+  if(hit&&!blocked&&running){
+   if(p.web&&invuln<=0){webRootTime=Math.max(webRootTime,2.2);dashTime=0}
    hurtHero(p.damage);
   }
   if(hit||blocked||p.life<=0||!running){scene.remove(p.obj);disposeTransientObject(p.obj);monsterShots.splice(i,1)}
@@ -2448,13 +2448,13 @@ function updateBossBolts(dt){
   for(let j=1;j<=steps;j++){
    const t=j/steps,x=oldX+(newX-oldX)*t,z=oldZ+(newZ-oldZ)*t;
    b.obj.position.x=x;b.obj.position.z=z;
-   if(Math.hypot(x-hero.position.x,z-hero.position.z)<.85){collided=true;hitHero=true;break}
    if(Math.abs(x)>23.5||Math.abs(z)>23.5||obstacles.some(o=>Math.hypot(x-o.x,z-o.z)<o.r+.28)){collided=true;break}
+   if(Math.hypot(x-hero.position.x,z-hero.position.z)<.85){collided=true;hitHero=true;break}
   }
   b.obj.rotation.y+=dt*9;
   if(hitHero)hurtHero(b.damage);
   if(collided)explodeBossBolt(b.obj.position);
-  if(collided||b.life<=0||!running){scene.remove(b.obj);b.obj.geometry.dispose();b.obj.material.dispose();const index=bossBolts.indexOf(b);if(index!==-1)bossBolts.splice(index,1)}
+  if(collided||b.life<=0||!running){scene.remove(b.obj);disposeTransientObject(b.obj);bossBolts.splice(i,1)}
  }
 }
 // Synthesized weapon sounds: no downloads or audio assets required.
@@ -2555,7 +2555,7 @@ function damageEnemy(e,amount,soundType=data.weapon){
     // Defeating the boss reveals the chest. Never advance before collection.
     spawnBossLoot(e.obj.position.clone());
     clearPlayerProjectiles();
-    for(const b of bossBolts)scene.remove(b.obj);
+    for(const b of bossBolts){scene.remove(b.obj);disposeTransientObject(b.obj)}
     bossBolts.length=0;
    }else advanceDungeonFloor();
   }
@@ -3833,7 +3833,7 @@ function frame(){
   updateSpecialEffects(dt);
   refresh();
  }
- if(!running){clearMonsterShots();scytheRig.visible=false;scytheTrail.visible=false;updateBellVines(dt);for(const b of bossBolts)scene.remove(b.obj);bossBolts.length=0;updateSpecialEffects(dt);characterSwing=null;kitsuneDaggerActive=false;kitsuneDaggersVisible();scytheRig.rotation.set(0,0,0);tailRig.rotation.set(0,0,0);tailAxe.rotation.set(0,0,0)}
+ if(!running){clearMonsterShots();scytheRig.visible=false;scytheTrail.visible=false;updateBellVines(dt);for(const b of bossBolts){scene.remove(b.obj);disposeTransientObject(b.obj)}bossBolts.length=0;updateSpecialEffects(dt);characterSwing=null;kitsuneDaggerActive=false;kitsuneDaggersVisible();scytheRig.rotation.set(0,0,0);tailRig.rotation.set(0,0,0);tailAxe.rotation.set(0,0,0)}
  const characterRemain=Math.max(0,8-(performance.now()-lastCharacterAttack)/1000);
  $('dash').disabled=!running||dashCooldown>0||webRootTime>0;
  $('dash').textContent=webRootTime>0?'WEBBED '+webRootTime.toFixed(1)+'s':dashCooldown>0?'DASH '+dashCooldown.toFixed(1)+'s':'DASH';
