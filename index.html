@@ -1866,6 +1866,52 @@ function terrainForFloor(){
   perimeterWallSides.push({group,axis:alongX?'z':'x',sign,hidden:false,restore:0});
  }
  }
+ // A new connected labyrinth is generated for each ordinary combat floor.
+ // Boss arenas and Willo's healing sanctuary remain open.
+ if(!boss&&!isWilloFloor()){
+  const n=7,cell=6,first=-18;
+  const visited=new Uint8Array(n*n),open=new Set(),stack=[Math.floor(rand()*n*n)];
+  const edge=(a,b)=>Math.min(a,b)+':'+Math.max(a,b);
+  visited[stack[0]]=1;
+  while(stack.length){
+   const at=stack[stack.length-1],x=at%n,z=Math.floor(at/n),choices=[];
+   if(x>0&&!visited[at-1])choices.push(at-1);
+   if(x<n-1&&!visited[at+1])choices.push(at+1);
+   if(z>0&&!visited[at-n])choices.push(at-n);
+   if(z<n-1&&!visited[at+n])choices.push(at+n);
+   if(!choices.length){stack.pop();continue}
+   const next=choices[Math.floor(rand()*choices.length)];
+   open.add(edge(at,next));visited[next]=1;stack.push(next);
+  }
+  // A few alternate passages prevent every floor from being a single corridor.
+  for(let z=0;z<n;z++)for(let x=0;x<n;x++){
+   const a=z*n+x;
+   if(x<n-1&&rand()<.13)open.add(edge(a,a+1));
+   if(z<n-1&&rand()<.13)open.add(edge(a,a+n));
+  }
+  const wallMaterial=new THREE.MeshStandardMaterial({color:palette.stone,roughness:.95});
+  const wallGeoX=new THREE.BoxGeometry(1.85,2.7,.38);
+  const wallGeoZ=new THREE.BoxGeometry(.38,2.7,1.85);
+  const segments=[];
+  const addSegment=(x,z,alongX)=>{
+   const wall=new THREE.Mesh(alongX?wallGeoX:wallGeoZ,wallMaterial);
+   wall.position.set(x,1.35,z);terrainGroup.add(wall);segments.push(wall);
+   // Circular collision samples match the existing mobile-friendly collision engine.
+   for(let t=-.72;t<=.72;t+=.36)obstacles.push({x:x+(alongX?t:0),z:z+(alongX?0:t),r:.29});
+  };
+  for(let z=0;z<n;z++)for(let x=0;x<n;x++){
+   const a=z*n+x,cx=first+x*cell,cz=first+z*cell;
+   if(x<n-1&&!open.has(edge(a,a+1))){
+    const wx=cx+cell/2;
+    addSegment(wx,cz-1.95,false);addSegment(wx,cz+1.95,false);
+   }
+   if(z<n-1&&!open.has(edge(a,a+n))){
+    const wz=cz+cell/2;
+    addSegment(cx-1.95,wz,true);addSegment(cx+1.95,wz,true);
+   }
+  }
+  // Maze walls share geometry/material to limit GPU allocations on phones.
+ }
  // Interior dividers intentionally omitted; the wooden perimeter encloses the arena.
  // Keep all scenery footprints separate, including non-solid decorations.
  const sceneryFootprints=[];
