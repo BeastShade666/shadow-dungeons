@@ -1,0 +1,4 @@
+# Shadow Dungeons multiplayer alpha
+Deploy the multiplayer-server branch on Render as a free Node web service using root directory server, build command npm install, start command npm start and health path /health. A Render account and authorization are required. Connect clients using the resulting wss:// hostname. Free hosting may sleep or restart; rooms are in memory and disappear on restart.
+
+Protocol: send JSON {type:"create",name:"Player"} or {type:"join",code:"...",name:"Player"}. Server returns joined with id/code and room snapshots at 10 Hz. Send {type:"move",x:1,y:2} or {type:"leave"}. Four players per room. This is a lobby and position relay only; positions are client-reported, not authoritative. Combat, collision, authentication, persistence and integration with the existing game are not implemented. Do not use for competitive or production gameplay yet.
