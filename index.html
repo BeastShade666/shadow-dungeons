@@ -1868,7 +1868,7 @@ function terrainForFloor(){
  }
  // A new connected labyrinth is generated for each ordinary combat floor.
  // Boss arenas and Willo's healing sanctuary remain open.
- if(!boss&&!isWilloFloor()){
+ if(!boss&&!isOverlordFloor()&&!isWilloFloor()){
   const n=7,cell=6,first=-18;
   const visited=new Uint8Array(n*n),open=new Set(),stack=[Math.floor(rand()*n*n)];
   const edge=(a,b)=>Math.min(a,b)+':'+Math.max(a,b);
