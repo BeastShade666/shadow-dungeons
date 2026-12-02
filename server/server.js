@@ -3,8 +3,9 @@ const crypto = require('node:crypto');
 const { WebSocketServer, WebSocket } = require('ws');
 const rooms = new Map();
 const fs=require('node:fs');const boardPath=process.env.LEADERBOARD_FILE||'/tmp/shadow-leaderboard.json';let board=new Map();try{board=new Map(JSON.parse(fs.readFileSync(boardPath,'utf8')))}catch{}
-function rankings(){return [...board.values()].sort((a,b)=>b.floor-a.floor||a.name.localeCompare(b.name));}
-function record(name,floor){name=String(name||'').trim().slice(0,20);if(!name||!Number.isInteger(floor)||floor<1||floor>100000)return;const key=name.toLowerCase(),old=board.get(key);if(!old&&board.size>=10000)return;if(old&&old.floor>=floor)return;board.set(key,{name,floor});try{fs.writeFileSync(boardPath+'.tmp',JSON.stringify([...board]));fs.renameSync(boardPath+'.tmp',boardPath)}catch(e){console.warn('Leaderboard save failed',e.message)}}
+board.delete('adventurer');
+function rankings(){return [...board.values()].filter(e=>e.name.trim().toLowerCase()!=='adventurer').sort((a,b)=>b.floor-a.floor||a.name.localeCompare(b.name));}
+function record(name,floor){name=String(name||'').trim().slice(0,20);if(!name||name.toLowerCase()==='adventurer'||!Number.isInteger(floor)||floor<1||floor>100000)return;const key=name.toLowerCase(),old=board.get(key);if(!old&&board.size>=10000)return;if(old&&old.floor>=floor)return;board.set(key,{name,floor});try{fs.writeFileSync(boardPath+'.tmp',JSON.stringify([...board]));fs.renameSync(boardPath+'.tmp',boardPath)}catch(e){console.warn('Leaderboard save failed',e.message)}}
 const server=http.createServer((req,res)=>{
  const path=req.url.split('?')[0];res.setHeader('Access-Control-Allow-Origin','*');res.setHeader('Access-Control-Allow-Methods','GET, POST, OPTIONS');res.setHeader('Access-Control-Allow-Headers','Content-Type');res.setHeader('Content-Type','application/json');res.setHeader('Cache-Control','no-store');
  if(req.method==='OPTIONS'){res.writeHead(204);return res.end();}
