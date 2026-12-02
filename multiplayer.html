@@ -2199,7 +2199,7 @@ function clearForge(){closeForge();forgePrompt?.remove();forgePrompt=null;}
 function openForge(){
  if(!running||!willoSanctuary||willoSanctuary.ready)return;
  forgeInside=true;forgePanel?.remove();forgePanel=document.createElement('div');forgePanel.style.cssText='position:fixed;z-index:1200;left:50%;top:50%;transform:translate(-50%,-50%);width:min(88vw,340px);padding:20px;background:#241912;border:2px solid #c28a48;border-radius:12px;color:white;text-align:center;box-shadow:0 0 50px #ff701844';
- const title=document.createElement('h3');title.textContent='The Forgotten Blacksmith';forgePanel.appendChild(title);
+ const title=document.createElement('h3');title.textContent='Maverick — The Forgotten Blacksmith';forgePanel.appendChild(title);
  const quote=document.createElement('p');quote.textContent='Bring me your weapon, traveler, and awaken its sleeping power.';forgePanel.appendChild(quote);
  const info=document.createElement('p'),buy=document.createElement('button'),exit=document.createElement('button');buy.type=exit.type='button';exit.textContent='Return to sanctuary';exit.onclick=closeForge;forgePanel.append(info,buy,exit);
  function update(){const tier=weaponRarity();info.textContent=data.weapon+' · '+rarityNames[tier]+' · Gold: '+data.gold;info.style.color='#'+rarityColors[tier].toString(16).padStart(6,'0');buy.textContent=tier===5?'Maximum rarity':'Upgrade to '+rarityNames[tier+1]+' — '+rarityPrices[tier]+' gold';buy.disabled=tier===5||data.gold<rarityPrices[tier];}
