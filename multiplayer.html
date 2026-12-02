@@ -2265,8 +2265,26 @@ function updateWilloSanctuary(dt){
   refresh();
  }
 }
-function advanceDungeonFloor(){
- level++;recordLeaderboardFloor(level);
+let mysteryPanel=null,mysteryMoves=null;
+function clearMysteryDoors(){if(mysteryPanel)mysteryPanel.remove();mysteryPanel=null;mysteryMoves=null;}
+function mysteryEligible(f){return f>1&&f%14!==0&&f%15!==0&&f%50!==0;}
+function mysteryDestination(f,delta){const target=Math.max(1,f+delta);if(delta>0)for(let n=f+1;n<=target;n++)if(n%14===0||n%15===0||n%50===0)return n;return target;}
+function showMysteryDoors(online=false,canChoose=true){
+ if(!running)return;
+ if(!mysteryPanel){
+  mysteryPanel=document.createElement('div');mysteryPanel.id='mysteryDoors';mysteryPanel.style.cssText='position:fixed;z-index:1100;top:50%;left:50%;transform:translate(-50%,-50%);width:min(90vw,340px);padding:18px;background:#181322;border:2px solid #82718e;border-radius:12px;color:white;text-align:center;box-shadow:0 8px 40px #000b';
+  const heading=document.createElement('h3');heading.textContent='Mystery Doors';mysteryPanel.appendChild(heading);
+  const hint=document.createElement('p');hint.id='mysteryHint';mysteryPanel.appendChild(hint);
+  const row=document.createElement('div');row.style.cssText='display:flex;gap:16px;justify-content:center';mysteryPanel.appendChild(row);
+  if(!online){const a=1+Math.floor(Math.random()*3),b=-(1+Math.floor(Math.random()*3));mysteryMoves=Math.random()<.5?[a,b]:[b,a];}
+  for(let i=0;i<2;i++){const button=document.createElement('button');button.type='button';button.textContent='?';button.setAttribute('aria-label','Mystery door '+(i+1));button.style.cssText='width:105px;height:145px;border:6px solid #77717d;border-radius:48px 48px 4px 4px;background:repeating-linear-gradient(90deg,#513725 0px,#513725 18px,#322217 19px,#322217 22px);color:#e6d5aa;font-size:42px;cursor:pointer';button.onclick=()=>{if(button.disabled)return;if(online){if(mp.host===mp.id)mpSend({type:'mysteryChoice',floor:mp.floor,door:i});return;}if(!mysteryMoves)return;const target=mysteryDestination(level,mysteryMoves[i]);clearMysteryDoors();advanceDungeonFloor(target);};row.appendChild(button);}
+  document.body.appendChild(mysteryPanel);
+ }
+ mysteryPanel.querySelector('#mysteryHint').textContent=canChoose?'Choose a door. One leads forward, one backward.':'Waiting for the host to choose a door.';
+ for(const button of mysteryPanel.querySelectorAll('button'))button.disabled=!canChoose;
+}
+function advanceDungeonFloor(target=level+1){
+ level=target;recordLeaderboardFloor(level);
  if((level%15)!==0)hp=Math.min(maxHealth(),hp+25);
  clearBellVines();
  clearPlayerProjectiles();
@@ -2295,6 +2313,7 @@ function updateBossLoot(dt){
  advanceDungeonFloor();
 }
 function spawn(){
+ clearMysteryDoors();
  clearMonsterShots();
  clearWilloSanctuary();
  clearBossLoot();
@@ -2345,7 +2364,7 @@ function spawn(){
  }
  refresh();
 }
-function show(message){clearMonsterShots();setPaused(false);clearPlayerProjectiles();clearBossLoot();bellStaff.rotation.set(0,0,0);drawLeaderboard();resetStick();running=false;document.body.classList.add('menu-open');$('panel').style.display='flex';window.scrollTo(0,0);$('controls').style.display='none';$('message').textContent=message;fullscreenAttempted=false;void exitGameFullscreen();scheduleGameViewport();refresh()}
+function show(message){clearMysteryDoors();clearMonsterShots();setPaused(false);clearPlayerProjectiles();clearBossLoot();bellStaff.rotation.set(0,0,0);drawLeaderboard();resetStick();running=false;document.body.classList.add('menu-open');$('panel').style.display='flex';window.scrollTo(0,0);$('controls').style.display='none';$('message').textContent=message;fullscreenAttempted=false;void exitGameFullscreen();scheduleGameViewport();refresh()}
 let paused=false,pauseStarted=0;
 function setPaused(next){
  if(!running&&next)return;
@@ -2619,7 +2638,7 @@ function damageEnemy(e,amount,soundType=data.weapon){if(spectating)return;
     clearPlayerProjectiles();
     for(const b of bossBolts){scene.remove(b.obj);disposeTransientObject(b.obj)}
     bossBolts.length=0;
-   }else advanceDungeonFloor();
+   }else if(mysteryEligible(level))showMysteryDoors();else advanceDungeonFloor();
   }
  }
  refresh();
@@ -4014,7 +4033,7 @@ function mpAvatar(p){
   const fx=new THREE.Mesh(new THREE.TorusGeometry(1.5,.06,6,32),new THREE.MeshBasicMaterial({color:0x79dcff,transparent:true,opacity:.8}));fx.rotation.x=-Math.PI/2;fx.position.y=.25;fx.visible=false;fx.userData.mpOwned=true;root.add(fx);
  scene.add(root);root.position.set(p.x,0,p.y);return {mesh:root,body,arm,fx,signature,remoteTail,remoteTailAxe,remoteDaggers,x:p.x,z:p.y,yaw:p.yaw||0,character:p.character,weapon:p.weapon,modelReady:p.character==='reaper2'?reaperV2State:p.character==='spacemarine'?spaceMarineState:'ready',attack:p.attack||0,attackAt:0,active:p.active};
  }
- function mpReset(){mpAttackEvents.clear();for(const v of mpVisuals.splice(0))mpDisposeVisual(v);mp.pendingHits=[];mp.id=null;mp.code=null;mp.battle=null;mp.host=null;mp.initialized=false;mp.cleared=false;mp.floor=1;mp.rewards=null;for(const id of mp.peers.keys())mpRemove(id);mpHud.style.display='none'}
+ function mpReset(){clearMysteryDoors();mpAttackEvents.clear();for(const v of mpVisuals.splice(0))mpDisposeVisual(v);mp.pendingHits=[];mp.id=null;mp.code=null;mp.battle=null;mp.host=null;mp.initialized=false;mp.cleared=false;mp.floor=1;mp.rewards=null;for(const id of mp.peers.keys())mpRemove(id);mpHud.style.display='none'}
  function mpConnect(type){
  mp.retry=false;
   const name=leaderboardPlayerName()||'Adventurer',code=$('mpCode').value.trim().toUpperCase();
@@ -4027,13 +4046,13 @@ function mpAvatar(p){
    if(m.type==='error'){mp.retry=false;mpStatus(m.message);return}
    if(m.type==='joined'){mp.id=m.id;mp.code=m.code;$('mpCode').value=m.code;mpStatus('Room '+m.code+' — press Start Dungeon when ready.');return}
    if(m.type==='room'&&m.code===mp.code&&Array.isArray(m.players)){
-    mp.host=m.host||m.players[0]?.id;const nextFloor=m.floor||1;if(nextFloor!==mp.floor){mp.floor=nextFloor;mp.initialized=false;mp.cleared=false;if(running){level=nextFloor-1;advanceDungeonFloor();if(spectating){if(nextFloor%15===0){hp=maxHealth();endSpectate();refresh();}else hp=0;}}}if(Number.isFinite(m.rewards)){if(mp.rewards!==null&&running&&m.rewards>mp.rewards){data.gold+=m.rewards-mp.rewards;persist();drawWeapons();drawSkills();drawAuras();}mp.rewards=m.rewards;}mp.battle=m.battle;mpApply();if(running&&m.chest&&!bossLoot)spawnBossLoot(new THREE.Vector3(m.chest.x,0,m.chest.z));if(mp.battle&&mp.pendingHits.length){for(const hit of mp.pendingHits.splice(0))if(hit.floor===mp.floor)mpSend(hit);}const ids=new Set();for(const p of m.players){if(p.id===mp.id)continue;ids.add(p.id);let peer=mp.peers.get(p.id);
+    mp.host=m.host||m.players[0]?.id;const nextFloor=m.floor||1;if(nextFloor!==mp.floor){mp.floor=nextFloor;mp.initialized=false;mp.cleared=false;if(running){level=nextFloor-1;advanceDungeonFloor();if(spectating){if(nextFloor%15===0){hp=maxHealth();endSpectate();refresh();}else hp=0;}}}if(Number.isFinite(m.rewards)){if(mp.rewards!==null&&running&&m.rewards>mp.rewards){data.gold+=m.rewards-mp.rewards;persist();drawWeapons();drawSkills();drawAuras();}mp.rewards=m.rewards;}mp.battle=m.battle;mpApply();if(m.mystery&&running)showMysteryDoors(true,mp.host===mp.id);else if(mysteryPanel)clearMysteryDoors();if(running&&m.chest&&!bossLoot)spawnBossLoot(new THREE.Vector3(m.chest.x,0,m.chest.z));if(mp.battle&&mp.pendingHits.length){for(const hit of mp.pendingHits.splice(0))if(hit.floor===mp.floor)mpSend(hit);}const ids=new Set();for(const p of m.players){if(p.id===mp.id)continue;ids.add(p.id);let peer=mp.peers.get(p.id);
      if(!peer||peer.character!==p.character||peer.weapon!==p.weapon||peer.modelReady!==(p.character==='reaper2'?reaperV2State:p.character==='spacemarine'?spaceMarineState:'ready')){if(peer)mpRemove(p.id);peer=mpAvatar(p);mp.peers.set(p.id,peer);}
      const event=mpAttackEvents.get(p.id);if(event&&performance.now()-event.at<1100)mpApplyAttack(peer,event);else if(peer.attack!==p.attack){mpApplyAttack(peer,{seq:p.attack,kind:p.attackKind,at:performance.now()});}
      peer.yaw=p.yaw||0;peer.active=p.active;peer.dead=p.dead;peer.name=p.name;
      peer.x=p.x;peer.z=p.y;
     }for(const id of mp.peers.keys())if(!ids.has(id))mpRemove(id);
-    mpStatus(m.chest?'Boss defeated! Collect the shared chest.':isWilloFloor()&&running?'Healing sanctuary — approach the fountain together.':mp.cleared?'Shared battle cleared! Next floor shortly.':'Room '+mp.code+' · '+m.players.length+'/4 · '+m.players.map(p=>p.name).join(', '));
+    mpStatus(m.mystery?'Mystery doors — host chooses for the party.':m.chest?'Boss defeated! Collect the shared chest.':isWilloFloor()&&running?'Healing sanctuary — approach the fountain together.':mp.cleared?'Shared battle cleared! Next floor shortly.':'Room '+mp.code+' · '+m.players.length+'/4 · '+m.players.map(p=>p.name).join(', '));
    }
   };
   ws.onclose=event=>{if(mp.socket===ws){if(event.code===4001){mpReset();mpStatus('Connection replaced by another session.');return;}const previous=mp.code||$('mpCode').value;mpReset();if(/^[A-F0-9]{12}$/.test(previous)){$('mpCode').value=previous;mpStatus('Connection interrupted. Reconnecting when game is visible…');mp.retry=true;if(!document.hidden)setTimeout(()=>{if(mp.retry&&mp.socket===ws&&!document.hidden){mp.retry=false;mpConnect('join')}},1500);}else mpStatus('Disconnected. Create or join a room.')}};
