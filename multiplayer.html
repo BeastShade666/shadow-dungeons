@@ -2288,7 +2288,7 @@ function updateWilloSanctuary(dt){
 }
 let mysteryPanel=null,mysteryMoves=null;
 function clearMysteryDoors(){if(mysteryPanel)mysteryPanel.remove();mysteryPanel=null;mysteryMoves=null;}
-function mysteryEligible(f){return f>1&&f%14!==0&&f%15!==0&&f%50!==0;}
+function mysteryEligible(f){return f>1&&f%5===0&&f%14!==0&&f%15!==0&&f%50!==0;}
 function mysteryDestination(f,delta){const target=Math.max(1,f+delta);if(delta>0)for(let n=f+1;n<=target;n++)if(n%14===0||n%15===0||n%50===0)return n;return target;}
 function showMysteryDoors(online=false,canChoose=true){
  if(!running)return;
