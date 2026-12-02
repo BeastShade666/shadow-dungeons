@@ -8,7 +8,7 @@ const server = http.createServer((req,res)=>{
 });
 const wss = new WebSocketServer({server,maxPayload:16384});
 const send = (s,m)=>{if(s.readyState===WebSocket.OPEN)s.send(JSON.stringify(m));};
-const snapshot = r=>{for(const s of r.members)send(s,{type:'room',code:r.code,battle:r.battle||null,floor:r.floor||1,rewards:r.rewards||0,host:r.battleHost&&[...r.members].some(p=>p.id===r.battleHost)?r.battleHost:[...r.members][0]?.id,players:[...r.members].map(p=>({id:p.id,name:p.name,x:p.x,y:p.y}))});};
+const snapshot = r=>{for(const s of r.members)send(s,{type:'room',code:r.code,battle:r.battle||null,floor:r.floor||1,rewards:r.rewards||0,host:r.battleHost&&[...r.members].some(p=>p.id===r.battleHost)?r.battleHost:[...r.members][0]?.id,players:[...r.members].map(p=>({id:p.id,name:p.name,x:p.x,y:p.y,yaw:p.yaw||0,character:p.character||'reaper',weapon:p.weapon||'sword',active:!!p.active,attack:p.attack||0,attackKind:p.attackKind||'normal'}))});};
 function leave(s){const r=s.room;if(!r)return;s.room=null;r.members.delete(s);if(!r.members.size){setTimeout(()=>{if(!r.members.size&&rooms.get(r.code)===r)rooms.delete(r.code);},180000).unref();}else snapshot(r);}
 wss.on('connection',s=>{
   if(wss.clients.size>200){s.close(1013,'Server full');return;}
@@ -38,7 +38,7 @@ wss.on('connection',s=>{
  const b=s.room.battle,e=b.enemies[m.id];if(e&&e.hp>0){e.hp=Math.max(0,e.hp-Math.min(100,m.damage));b.cleared=b.enemies.every(e=>e.hp<=0);if(b.cleared){const r=s.room;r.rewards+=r.floor%3===0?30:5*b.enemies.length;setTimeout(()=>{if(r.battle===b){r.floor++;if(r.floor%15===0)r.floor++;r.battle=null;r.battleHost=null;snapshot(r);}},3000).unref();}snapshot(s.room);}
  }else if(m.type==='enemyAttack'&&s.room?.battle&&(s.room.battleHost===s.id||(![...s.room.members].some(p=>p.id===s.room.battleHost)&&[...s.room.members][0]===s))&&m.floor===s.room.floor&&Number.isInteger(m.id)){
  const r=s.room,e=r.battle.enemies[m.id];if(e&&e.hp>0&&Date.now()-(e.lastAttack||0)>1000){e.lastAttack=Date.now();for(const p of r.members)if(p!==s&&Math.hypot(p.x-e.x,p.y-e.z)<3)send(p,{type:'enemyDamage',floor:r.floor,amount:10});}
- }else if(m.type==='move'&&s.room&&Number.isFinite(m.x)&&Number.isFinite(m.y)){s.x=Math.max(-1000,Math.min(1000,m.x));s.y=Math.max(-1000,Math.min(1000,m.y));}
+ }else if(m.type==='move'&&s.room&&Number.isFinite(m.x)&&Number.isFinite(m.y)){s.x=Math.max(-1000,Math.min(1000,m.x));s.y=Math.max(-1000,Math.min(1000,m.y));s.yaw=Number.isFinite(m.yaw)?m.yaw:0;s.character=String(m.character||'reaper').slice(0,24);s.weapon=String(m.weapon||'sword').slice(0,24);s.active=!!m.active;if(Number.isSafeInteger(m.attack)&&m.attack>=0){s.attack=m.attack;s.attackKind=['normal','special','character'].includes(m.attackKind)?m.attackKind:'normal';}}
   });
 });
 setInterval(()=>{for(const r of rooms.values())snapshot(r);},100).unref();
