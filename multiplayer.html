@@ -2028,8 +2028,8 @@ function findMonsterPath(x,z,tx,tz){
  route.reverse();return route;
 }
 function nearestEnemyTarget(e){const candidates=[];if(!spectating)candidates.push(hero.position);if(mp.code)for(const p of mp.peers.values())if(p.active&&!p.dead)candidates.push(p.mesh.position);return candidates.sort((a,b)=>a.distanceToSquared(e.obj.position)-b.distanceToSquared(e.obj.position))[0]||hero.position;}
-function navigateMonster(e,dt,target=hero.position){
- const p=e.obj.position,tx=target.x,tz=target.z;
+function navigateMonster(e,dt,playerTarget=hero.position){
+ const p=e.obj.position,tx=playerTarget.x,tz=playerTarget.z;
  const d=Math.hypot(tx-p.x,tz-p.z),side=e.strafeSign||1;
  if((e.weaponType==='bow'||e.kind==='spider')&&d<4.8&&d>.1&&combatLineClear(p.x,p.z,tx,tz,.04)){
   const ax=(p.x-tx)/d,az=(p.z-tz)/d;
