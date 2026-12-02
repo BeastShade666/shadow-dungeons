@@ -2027,8 +2027,9 @@ function findMonsterPath(x,z,tx,tz){
  while(k!==sk&&k>=0&&guard++<n*n){const [a,b]=decode(k);route.push({x:a*cell-24,z:b*cell-24});k=from[k]}
  route.reverse();return route;
 }
-function navigateMonster(e,dt){
- const p=e.obj.position,tx=hero.position.x,tz=hero.position.z;
+function nearestEnemyTarget(e){const candidates=[];if(!spectating)candidates.push(hero.position);if(mp.code)for(const p of mp.peers.values())if(p.active&&!p.dead)candidates.push(p.mesh.position);return candidates.sort((a,b)=>a.distanceToSquared(e.obj.position)-b.distanceToSquared(e.obj.position))[0]||hero.position;}
+function navigateMonster(e,dt,target=hero.position){
+ const p=e.obj.position,tx=target.x,tz=target.z;
  const d=Math.hypot(tx-p.x,tz-p.z),side=e.strafeSign||1;
  if((e.weaponType==='bow'||e.kind==='spider')&&d<4.8&&d>.1&&combatLineClear(p.x,p.z,tx,tz,.04)){
   const ax=(p.x-tx)/d,az=(p.z-tz)/d;
@@ -3801,6 +3802,7 @@ function dash(){if(spectating)return;
 }
 let axeInspectionStarted=false;
 function monsterInstantAttack(e,dist){
+ if(mp.code){if(mp.host===mp.id&&Number.isInteger(e.mpId)){const range=e.kind==='spider'?9:e.weaponType==='bow'?11:e.overlord?12:e.kind==='boss'?9:2.4;mpSend({type:'enemyAttack',floor:mp.floor,id:e.mpId,range,amount:Math.ceil((e.kind==='boss'?22:e.kind==='golem'?18:10)*(e.damageScale||1))});}e.attackTime=.35;e.attackCount=(e.attackCount||0)+1;return;}
  if(mp.code&&mp.host===mp.id&&Number.isInteger(e.mpId))mpSend({type:'enemyAttack',floor:mp.floor,id:e.mpId});
  e.attackTime=.35;
  e.attackCount=(e.attackCount||0)+1;
@@ -3818,7 +3820,7 @@ function frame(){
  requestAnimationFrame(frame);
  mpTick();
  if(webglUnavailable)return;
- if(spectating){const dt=Math.min(clock.getDelta(),.05);updateSpecialEffects(dt);updateBossExplosions(dt);const alive=[...mp.peers.values()].filter(p=>p.active&&!p.dead);const target=alive[spectateIndex%alive.length];const b=$('spectateBanner');if(b)b.textContent=target?'Spectating '+target.name+' · Tap to switch · Revive at Floor '+(Math.floor(level/15)+1)*15:'Waiting for surviving party members';if(target){const p=target.mesh.position;if(mp.host===mp.id){hero.position.copy(p);for(const e of enemies){e.cooldown-=dt;const dist=Math.hypot(p.x-e.obj.position.x,p.z-e.obj.position.z);if(dist>1.8)navigateMonster(e,dt);if(dist<2.4&&e.cooldown<=0){e.cooldown=1.4;monsterInstantAttack(e,dist);}}}camera.position.lerp(new THREE.Vector3(p.x+7,8,p.z+7),.12);camera.lookAt(p.x,1,p.z);}safeRender();return;}
+ if(spectating){const dt=Math.min(clock.getDelta(),.05);updateSpecialEffects(dt);updateBossExplosions(dt);const alive=[...mp.peers.values()].filter(p=>p.active&&!p.dead);const target=alive[spectateIndex%alive.length];const b=$('spectateBanner');if(b)b.textContent=target?'Spectating '+target.name+' · Tap to switch · Revive at Floor '+(Math.floor(level/15)+1)*15:'Waiting for surviving party members';if(target){const p=target.mesh.position;if(mp.host===mp.id){hero.position.copy(p);for(const e of enemies){e.cooldown-=dt;const t=nearestEnemyTarget(e),dist=Math.hypot(t.x-e.obj.position.x,t.z-e.obj.position.z);if(dist>1.8)navigateMonster(e,dt,t);if(dist<2.4&&e.cooldown<=0){e.cooldown=1.4;monsterInstantAttack(e,dist);}}}camera.position.lerp(new THREE.Vector3(p.x+7,8,p.z+7),.12);camera.lookAt(p.x,1,p.z);}safeRender();return;}
  const dt=Math.min(clock.getDelta(),.05);
  if(axeInspection&&!axeInspectionStarted){
   axeInspectionStarted=true;
@@ -3861,19 +3863,17 @@ function frame(){
   }
   for(const e of enemies){
    if(mp.code&&mp.battle&&mp.host&&mp.host!==mp.id){
-    e.cooldown-=dt;
-    const distance=Math.hypot(hero.position.x-e.obj.position.x,hero.position.z-e.obj.position.z);
-    if(distance<2.4&&e.cooldown<=0){e.cooldown=1.4;hurtHero(Math.ceil(10*(e.damageScale||1)));}
+    
     continue;
    }
    e.rootTime=Math.max(0,(e.rootTime||0)-dt);
    e.phase+=dt;e.cooldown-=dt;if(e.kind==='boss'){e.dodgeCooldown-=dt;e.dodgeTime=Math.max(0,e.dodgeTime-dt)}
-   const dx=hero.position.x-e.obj.position.x,dz=hero.position.z-e.obj.position.z,dist=Math.hypot(dx,dz);
+   const target=nearestEnemyTarget(e),dx=target.x-e.obj.position.x,dz=target.z-e.obj.position.z,dist=Math.hypot(dx,dz);
    const range=e.kind==='spider'?9:e.weaponType==='bow'?11:e.overlord?12:e.kind==='boss'?9:e.kind==='bat'||e.kind==='imp'?2.5:e.kind==='wraith'?2.2:e.kind==='golem'?2:e.kind==='skeleton'?1.9:1.5;
    e.hitStun=Math.max(0,(e.hitStun||0)-dt);
    e.hitFlash=Math.max(0,(e.hitFlash||0)-dt);
    if(e.attackTime>0)e.attackTime=Math.max(0,e.attackTime-dt);
-   if((dist>(e.kind==='boss'?3.2:(e.kind==='spider'||e.weaponType==='bow'?Math.min(6,range*.65):range*.78))||((e.kind==='spider'||e.weaponType==='bow')&&!combatLineClear(e.obj.position.x,e.obj.position.z,hero.position.x,hero.position.z,.04)))&&e.attackTime<=0&&dist>.001&&!e.rootTime&&!e.hitStun)navigateMonster(e,dt);
+   if((dist>(e.kind==='boss'?3.2:(e.kind==='spider'||e.weaponType==='bow'?Math.min(6,range*.65):range*.78))||((e.kind==='spider'||e.weaponType==='bow')&&!combatLineClear(e.obj.position.x,e.obj.position.z,target.x,target.z,.04)))&&e.attackTime<=0&&dist>.001&&!e.rootTime&&!e.hitStun)navigateMonster(e,dt,target);
    if(e.cooldown<=0&&dist<range&&!e.rootTime&&!e.hitStun){
     if(e.kind==='boss')e.attackMode=dist>4.1?'ranged':(e.attackCount%3===1?'ranged':'melee');
     e.cooldown=e.kind==='spider'?3.6:e.weaponType==='bow'?2.9:e.overlord?1.25:e.kind==='boss'?1.85:e.kind==='skeleton'?2.1:e.kind==='bat'||e.kind==='imp'?1.65:e.kind==='golem'?2.8:e.kind==='goblin'?1.8:e.kind==='wraith'?2.0:2.35;
@@ -4023,7 +4023,7 @@ function mpAvatar(p){
   const ws=new WebSocket('wss://shadow-dungeons-online.onrender.com');mp.socket=ws;
   ws.onopen=()=>ws.send(JSON.stringify({type,name,code,token:mpToken}));
   ws.onmessage=e=>{if(mp.socket!==ws)return;let m;try{m=JSON.parse(e.data)}catch{return}
-   if(m.type==='partyWipe'){endSpectate();hp=0;level=1;show('Your party fell. Retry from Floor 1.');return;}if(m.type==='attackEvent'){const event={seq:m.seq,kind:m.kind,at:performance.now()};mpAttackEvents.set(m.id,event);mpApplyAttack(mp.peers.get(m.id),event);return;}if(m.type==='visual'){mpReceiveVisual(m);return;}if(m.type==='enemyDamage'){return;}
+   if(m.type==='partyWipe'){endSpectate();hp=0;level=1;show('Your party fell. Retry from Floor 1.');return;}if(m.type==='attackEvent'){const event={seq:m.seq,kind:m.kind,at:performance.now()};mpAttackEvents.set(m.id,event);mpApplyAttack(mp.peers.get(m.id),event);return;}if(m.type==='visual'){mpReceiveVisual(m);return;}if(m.type==='enemyDamage'){if(running&&!spectating&&m.floor===mp.floor)hurtHero(m.amount);return;}
    if(m.type==='error'){mp.retry=false;mpStatus(m.message);return}
    if(m.type==='joined'){mp.id=m.id;mp.code=m.code;$('mpCode').value=m.code;mpStatus('Room '+m.code+' — press Start Dungeon when ready.');return}
    if(m.type==='room'&&m.code===mp.code&&Array.isArray(m.players)){
