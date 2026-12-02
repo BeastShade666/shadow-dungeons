@@ -3946,15 +3946,53 @@ function frame(){
  const mpHud=document.createElement('div');mpHud.style.cssText='position:fixed;top:8px;right:8px;z-index:1000;background:#201a30e8;color:white;padding:8px;border-radius:8px;font:12px system-ui;display:none;max-width:45vw;pointer-events:none';document.body.appendChild(mpHud);
  function mpStatus(t){$('mpInvite').disabled=!mp.code;if(!mp.code){$('mpInviteUrl').hidden=true;$('mpInviteUrl').value='';}$('mpStatus').textContent=t;mpHud.textContent=t;mpHud.style.display=mp.code?'block':'none'}
  function mpRemove(id){const p=mp.peers.get(id);if(!p)return;scene.remove(p.mesh);p.mesh.traverse(o=>{if(o.userData.mpOwned){o.geometry?.dispose();o.material?.dispose();}});mp.peers.delete(id)}
- function mpAvatar(p){
+ function mpBuildWeapon(weaponGroup,type,character){
+ const part=(geo,color,x,y,z)=>{const m=mesh(geo,color);m.position.set(x,y,z);weaponGroup.add(m);return m};
+ if(type==='sword'){
+  part(new THREE.BoxGeometry(.13,1.05,.14),0xc9d7e7,0,.4,0);
+  part(new THREE.ConeGeometry(.13,.32,4),0xe5f3ff,0,1.08,0).rotation.y=Math.PI/4;
+  part(new THREE.BoxGeometry(.54,.12,.18),0xc49a43,0,-.17,0);
+  part(new THREE.CylinderGeometry(.065,.07,.42,8),0x553b36,0,-.42,0);
+ }else if(type==='axe'){
+  const shortShaft=character==='reaper2'?.24:0;
+  // Trim the exposed butt behind the fist; preserve the blade and forward shaft.
+  const buttTrim=character==='reaper2'?.22:0;
+  part(new THREE.CylinderGeometry(.034,.038,1.7-shortShaft-buttTrim,12),0x6b4930,0,.35-shortShaft*.5+buttTrim*.5,0);
+  part(new THREE.BoxGeometry(.76,.57,.17),0xaebcc7,.28,1.04-shortShaft,0);
+  // Beveled steel edge: narrow to a real cutting line on local +X.
+  const bevel=new THREE.BufferGeometry();
+  const v=[.52,-.33,-.10, .52,.33,-.10, .52,.33,.10, .52,-.33,.10, .78,-.33,0, .78,.33,0];
+  bevel.setAttribute('position',new THREE.Float32BufferAttribute(v,3));
+  bevel.setIndex([0,1,5,0,5,4,3,4,5,3,5,2,0,4,3,1,2,5,0,3,2,0,2,1]);
+  bevel.computeVertexNormals();
+  part(bevel,0xe0ebf2,0,1.04-shortShaft,0);
+ }else if(type==='bow'){
+  const curve=new THREE.CatmullRomCurve3([new THREE.Vector3(0,-.6,0),new THREE.Vector3(-.28,-.3,0),new THREE.Vector3(-.38,.3,0),new THREE.Vector3(-.28,.9,0),new THREE.Vector3(0,1.2,0)]);
+  part(new THREE.TubeGeometry(curve,16,.07,6,false),0x9c643b,0,0,0);
+  const string=part(new THREE.CylinderGeometry(.018,.018,1.8,5),0xe9e2cb,0,.3,0);
+  string.position.set(0,.3,0);
+  part(new THREE.CylinderGeometry(.025,.025,1.1,6),0xc7ad7b,-.12,.35,.13).rotation.x=Math.PI/2;
+ }else{
+  part(new THREE.CylinderGeometry(.075,.09,1.8,8),0x674377,0,.4,0);
+  part(new THREE.TorusGeometry(.22,.06,8,16),0xd4a4ff,0,1.4,0);
+  part(new THREE.SphereGeometry(.19,12,10),0x7dffed,0,1.4,0);
+ }
+ // All models use their grip as the origin, not the center of the blade or bow.
+ // This puts the hand around the handle instead of beside the weapon.
+ const grip=type==='sword'?{x:0,y:-.40}:type==='axe'?{x:0,y:-.30}:type==='bow'?{x:-.34,y:.30}:{x:0,y:-.35};
+ for(const child of weaponGroup.children){child.position.x-=grip.x;child.position.y-=grip.y}
+}
+
+function mpAvatar(p){
  const root=new THREE.Group(),body=new THREE.Group();root.add(body);
- const source=({werewolf:wolfVisual,kitsune:kitsuneVisual,bellshade:bellVisual,spacemarine:spaceMarineVisual,reaper:reaperVisual,reaper2:reaperVisual})[p.character]||reaperVisual;
- const copy=source.clone(true);copy.visible=true;body.add(copy);
+ const source=({werewolf:wolfVisual,kitsune:kitsuneVisual,bellshade:bellVisual,spacemarine:spaceMarineVisual,reaper:reaperVisual,reaper2:reaperV2State==='ready'?reaperV2Visual:reaperVisual})[p.character]||reaperVisual;
+ const copy=cloneSkinnedModel?cloneSkinnedModel(source):source.clone(true);
+ const excluded=[];function strip(a,b){if(a===weaponGroup||a===bellStaff||a===scytheRig){excluded.push(b);return;}a.children.forEach((child,i)=>{if(b.children[i])strip(child,b.children[i]);});}strip(source,copy);for(const node of excluded)node.removeFromParent();
+ copy.visible=true;body.add(copy);
  const arm=new THREE.Group();arm.position.set(.65,1.25,.15);root.add(arm);
- const color=p.weapon==='staff'?0x9e75ff:0xb9d5e5;
- const blade=new THREE.Mesh(new THREE.BoxGeometry(.13,p.weapon==='staff'?1.7:1.05,.15),new THREE.MeshStandardMaterial({color}));blade.position.y=.55;blade.userData.mpOwned=true;arm.add(blade);
- const fx=new THREE.Mesh(new THREE.TorusGeometry(1.5,.06,6,32),new THREE.MeshBasicMaterial({color:0x79dcff,transparent:true,opacity:.8}));fx.rotation.x=-Math.PI/2;fx.position.y=.25;fx.visible=false;fx.userData.mpOwned=true;root.add(fx);
- scene.add(root);root.position.set(p.x,0,p.y);return {mesh:root,body,arm,fx,x:p.x,z:p.y,yaw:p.yaw||0,character:p.character,weapon:p.weapon,attack:p.attack||0,attackAt:0,active:p.active};
+ mpBuildWeapon(arm,p.weapon,p.character);arm.traverse(o=>{if(o.isMesh)o.userData.mpOwned=true;});
+  const fx=new THREE.Mesh(new THREE.TorusGeometry(1.5,.06,6,32),new THREE.MeshBasicMaterial({color:0x79dcff,transparent:true,opacity:.8}));fx.rotation.x=-Math.PI/2;fx.position.y=.25;fx.visible=false;fx.userData.mpOwned=true;root.add(fx);
+ scene.add(root);root.position.set(p.x,0,p.y);return {mesh:root,body,arm,fx,x:p.x,z:p.y,yaw:p.yaw||0,character:p.character,weapon:p.weapon,modelReady:p.character==='reaper2'?reaperV2State:p.character==='spacemarine'?spaceMarineState:'ready',attack:p.attack||0,attackAt:0,active:p.active};
  }
  function mpReset(){mp.pendingHits=[];mp.id=null;mp.code=null;mp.battle=null;mp.host=null;mp.initialized=false;mp.cleared=false;mp.floor=1;mp.rewards=null;for(const id of mp.peers.keys())mpRemove(id);mpHud.style.display='none'}
  function mpConnect(type){
@@ -3970,7 +4008,7 @@ function frame(){
    if(m.type==='joined'){mp.id=m.id;mp.code=m.code;$('mpCode').value=m.code;mpStatus('Room '+m.code+' — press Start Dungeon when ready.');return}
    if(m.type==='room'&&m.code===mp.code&&Array.isArray(m.players)){
     mp.host=m.host||m.players[0]?.id;const nextFloor=m.floor||1;if(nextFloor!==mp.floor){mp.floor=nextFloor;mp.initialized=false;mp.cleared=false;if(running){level=nextFloor-1;advanceDungeonFloor();}}if(Number.isFinite(m.rewards)){if(mp.rewards!==null&&running&&m.rewards>mp.rewards){data.gold+=m.rewards-mp.rewards;persist();drawWeapons();drawSkills();drawAuras();}mp.rewards=m.rewards;}mp.battle=m.battle;mpApply();if(mp.battle&&mp.pendingHits.length){for(const hit of mp.pendingHits.splice(0))if(hit.floor===mp.floor)mpSend(hit);}const ids=new Set();for(const p of m.players){if(p.id===mp.id)continue;ids.add(p.id);let peer=mp.peers.get(p.id);
-     if(!peer||peer.character!==p.character||peer.weapon!==p.weapon){if(peer)mpRemove(p.id);peer=mpAvatar(p);mp.peers.set(p.id,peer);}
+     if(!peer||peer.character!==p.character||peer.weapon!==p.weapon||peer.modelReady!==(p.character==='reaper2'?reaperV2State:p.character==='spacemarine'?spaceMarineState:'ready')){if(peer)mpRemove(p.id);peer=mpAvatar(p);mp.peers.set(p.id,peer);}
      if(peer.attack!==p.attack){peer.attack=p.attack;peer.attackAt=performance.now();peer.attackKind=p.attackKind;}
      peer.yaw=p.yaw||0;peer.active=p.active;
      peer.x=p.x;peer.z=p.y;
