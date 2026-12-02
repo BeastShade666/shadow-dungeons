@@ -3841,7 +3841,12 @@ function frame(){
    bodyMoveTarget=1;
   }
   for(const e of enemies){
-   if(mp.code&&mp.battle&&mp.host&&mp.host!==mp.id)continue;
+   if(mp.code&&mp.battle&&mp.host&&mp.host!==mp.id){
+    e.cooldown-=dt;
+    const distance=Math.hypot(hero.position.x-e.obj.position.x,hero.position.z-e.obj.position.z);
+    if(distance<2.4&&e.cooldown<=0){e.cooldown=1.4;hurtHero(Math.ceil(10*(e.damageScale||1)));}
+    continue;
+   }
    e.rootTime=Math.max(0,(e.rootTime||0)-dt);
    e.phase+=dt;e.cooldown-=dt;if(e.kind==='boss'){e.dodgeCooldown-=dt;e.dodgeTime=Math.max(0,e.dodgeTime-dt)}
    const dx=hero.position.x-e.obj.position.x,dz=hero.position.z-e.obj.position.z,dist=Math.hypot(dx,dz);
@@ -3944,7 +3949,7 @@ function frame(){
   const ws=new WebSocket('wss://shadow-dungeons-online.onrender.com');mp.socket=ws;
   ws.onopen=()=>ws.send(JSON.stringify({type,name,code,token:mpToken}));
   ws.onmessage=e=>{if(mp.socket!==ws)return;let m;try{m=JSON.parse(e.data)}catch{return}
-   if(m.type==='enemyDamage'){if(running&&m.floor===mp.floor)hurtHero(m.amount);return;}
+   if(m.type==='enemyDamage'){return;}
    if(m.type==='error'){mp.retry=false;mpStatus(m.message);return}
    if(m.type==='joined'){mp.id=m.id;mp.code=m.code;$('mpCode').value=m.code;mpStatus('Room '+m.code+' — press Start Dungeon when ready.');return}
    if(m.type==='room'&&m.code===mp.code&&Array.isArray(m.players)){
