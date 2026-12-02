@@ -2579,7 +2579,7 @@ function heroCanHit(e){
 }
 function damageEnemy(e,amount,soundType=data.weapon){
  if(!enemies.includes(e)||!heroCanHit(e))return;
- if(mp.code){if(mp.battle&&Number.isInteger(e.mpId)){mpSend({type:'hit',id:e.mpId,damage:amount*attackPower()});weaponSound(soundType)}return;}
+ if(mp.code){if(mp.battle&&Number.isInteger(e.mpId)){mpSend({type:'hit',id:e.mpId,floor:mp.floor,damage:amount*attackPower()});weaponSound(soundType)}return;}
  weaponSound(soundType);
  if(!enemies.includes(e))return;
  if(e.kind==='boss'&&e.dodgeTime>0)return;
@@ -3736,7 +3736,7 @@ $('start').onclick=()=>{
   if(spaceMarineState==='error')requestSpaceMarineModel();
   return;
  }
- if(!running){if(mp.code){level=1;hp=maxHealth();spawn();mp.initialized=false;}setPaused(false);clearBossLoot();clearBellVines();bellStaff.rotation.set(0,0,0);data.playerName=leaderboardPlayerName();persist();recordLeaderboardFloor(level);lastAttack=0;lastSpecial=-100000;lastCharacterAttack=-100000;swing=null;weaponGroup.rotation.set(0,0,0);clearPlayerProjectiles();for(const b of bossBolts)scene.remove(b.obj);bossBolts.length=0;if(hp<=0){hp=maxHealth();level=1;spawn()}else if(!enemies.length)spawn();placeHeroForFloor();running=true;document.activeElement?.blur();document.body.classList.remove('menu-open');$('panel').style.display='none';window.scrollTo(0,0);$('controls').style.display='flex';syncGameViewport();scheduleGameViewport();fullscreenAttempted=false;updateFullscreenUI();tryLandscapeFullscreen();refresh()}};
+ if(!running){if(mp.code){level=mp.floor;hp=maxHealth();spawn();mp.initialized=false;}setPaused(false);clearBossLoot();clearBellVines();bellStaff.rotation.set(0,0,0);data.playerName=leaderboardPlayerName();persist();recordLeaderboardFloor(level);lastAttack=0;lastSpecial=-100000;lastCharacterAttack=-100000;swing=null;weaponGroup.rotation.set(0,0,0);clearPlayerProjectiles();for(const b of bossBolts)scene.remove(b.obj);bossBolts.length=0;if(hp<=0){hp=maxHealth();level=1;spawn()}else if(!enemies.length)spawn();placeHeroForFloor();running=true;document.activeElement?.blur();document.body.classList.remove('menu-open');$('panel').style.display='none';window.scrollTo(0,0);$('controls').style.display='flex';syncGameViewport();scheduleGameViewport();fullscreenAttempted=false;updateFullscreenUI();tryLandscapeFullscreen();refresh()}};
 data.character=['werewolf','reaper','reaper2','kitsune','bellshade','spacemarine'].includes(data.character)?data.character:'reaper';
 if(data.weapon==='daggers')data.weapon='sword';
 $('characterSelect').value=data.character;
@@ -3783,6 +3783,7 @@ function dash(){
 }
 let axeInspectionStarted=false;
 function monsterInstantAttack(e,dist){
+ if(mp.code&&mp.host===mp.id&&Number.isInteger(e.mpId))mpSend({type:'enemyAttack',floor:mp.floor,id:e.mpId});
  e.attackTime=.35;
  e.attackCount=(e.attackCount||0)+1;
      if(e.kind==='slime'){if(dist<2)hurtHero(Math.ceil(9*e.damageScale))}
@@ -3882,7 +3883,7 @@ function frame(){
   updateBossBolts(dt);
   updateMonsterShots(dt);
   updateBossExplosions(dt);
-  if(!axeInspection){updateBossLoot(dt);updateWilloSanctuary(dt);}
+  if(!axeInspection&&!mp.code){updateBossLoot(dt);updateWilloSanctuary(dt);}
   updateSpecialEffects(dt);
   refresh();
  }
@@ -3920,17 +3921,17 @@ function frame(){
 }
 
  // Multiplayer movement alpha: local combat is not shared.
- const mp={socket:null,id:null,code:null,peers:new Map(),last:0,battle:null,host:null,initialized:false,cleared:false};
+ const mp={socket:null,id:null,code:null,peers:new Map(),last:0,battle:null,host:null,initialized:false,cleared:false,floor:1,rewards:null};
  function mpSend(m){if(mp.socket?.readyState===WebSocket.OPEN)mp.socket.send(JSON.stringify(m))}
- function mpApply(){if(!running||!mp.battle)return; if(!mp.initialized){enemies.forEach((e,i)=>e.mpId=i);mp.initialized=true;} for(const e of [...enemies]){const b=mp.battle.enemies[e.mpId];if(!b||b.hp<=0){removeEnemyHealthBar(e);scene.remove(e.obj);disposeTransientObject(e.obj);enemies.splice(enemies.indexOf(e),1);continue;}e.hp=b.hp;updateEnemyHealthBar(e);if(mp.host!==mp.id){e.obj.position.x=b.x;e.obj.position.z=b.z;}}if(mp.battle.cleared&&!mp.cleared){mp.cleared=true;mpStatus('Shared battle cleared! Leave room to start another battle.');}}
+ function mpApply(){if(!running||!mp.battle)return; if(!mp.initialized){enemies.forEach((e,i)=>e.mpId=i);mp.initialized=true;} for(const e of [...enemies]){const b=mp.battle.enemies[e.mpId];if(!b||b.hp<=0){removeEnemyHealthBar(e);scene.remove(e.obj);disposeTransientObject(e.obj);enemies.splice(enemies.indexOf(e),1);continue;}e.hp=b.hp;updateEnemyHealthBar(e);if(mp.host!==mp.id){e.obj.position.x=b.x;e.obj.position.z=b.z;}}if(mp.battle.cleared&&!mp.cleared){mp.cleared=true;mpStatus('Shared battle cleared! Next floor shortly.');}}
  const mpPanel=document.createElement('section');
  mpPanel.style.cssText='padding:12px;border:1px solid #7561a0;border-radius:10px;margin:8px 0;color:white;background:#211a30';
- mpPanel.innerHTML='<strong>ONLINE PARTY — battle alpha</strong><p>Shared first battle: enemy health and positions. Floor progression is not yet shared.</p><input id="mpName" maxlength="24" placeholder="Player name" aria-label="Player name"><input id="mpCode" maxlength="12" placeholder="Room code" aria-label="Room code"><button id="mpCreate">Create Room</button> <button id="mpJoin">Join Room</button> <button id="mpLeave">Leave Room</button><p id="mpStatus" role="status">Offline</p>';
+ mpPanel.innerHTML='<strong>ONLINE PARTY — battle alpha</strong><p>Shared battles, automatic floor progression and party gold. Experimental co-op.</p><input id="mpName" maxlength="24" placeholder="Player name" aria-label="Player name"><input id="mpCode" maxlength="12" placeholder="Room code" aria-label="Room code"><button id="mpCreate">Create Room</button> <button id="mpJoin">Join Room</button> <button id="mpLeave">Leave Room</button><p id="mpStatus" role="status">Offline</p>';
  $('start').insertAdjacentElement('afterend',mpPanel);
  const mpHud=document.createElement('div');mpHud.style.cssText='position:fixed;top:8px;right:8px;z-index:1000;background:#201a30e8;color:white;padding:8px;border-radius:8px;font:12px system-ui;display:none;max-width:45vw;pointer-events:none';document.body.appendChild(mpHud);
  function mpStatus(t){$('mpStatus').textContent=t;mpHud.textContent=t;mpHud.style.display=mp.code?'block':'none'}
  function mpRemove(id){const p=mp.peers.get(id);if(!p)return;scene.remove(p.mesh);p.mesh.geometry.dispose();p.mesh.material.dispose();mp.peers.delete(id)}
- function mpReset(){mp.id=null;mp.code=null;mp.battle=null;mp.host=null;mp.initialized=false;mp.cleared=false;for(const id of mp.peers.keys())mpRemove(id);mpHud.style.display='none'}
+ function mpReset(){mp.id=null;mp.code=null;mp.battle=null;mp.host=null;mp.initialized=false;mp.cleared=false;mp.floor=1;mp.rewards=null;for(const id of mp.peers.keys())mpRemove(id);mpHud.style.display='none'}
  function mpConnect(type){
   const name=$('mpName').value.trim()||leaderboardPlayerName()||'Adventurer',code=$('mpCode').value.trim().toUpperCase();
   if(type==='join'&&!/^[A-F0-9]{12}$/.test(code)){mpStatus('Enter a valid 12-character room code.');return}
@@ -3938,14 +3939,15 @@ function frame(){
   const ws=new WebSocket('wss://shadow-dungeons-online.onrender.com');mp.socket=ws;
   ws.onopen=()=>ws.send(JSON.stringify({type,name,code}));
   ws.onmessage=e=>{if(mp.socket!==ws)return;let m;try{m=JSON.parse(e.data)}catch{return}
+   if(m.type==='enemyDamage'){if(running&&m.floor===mp.floor)hurtHero(m.amount);return;}
    if(m.type==='error'){mpStatus(m.message);return}
    if(m.type==='joined'){mp.id=m.id;mp.code=m.code;$('mpCode').value=m.code;mpStatus('Room '+m.code+' — press Start Dungeon when ready.');return}
    if(m.type==='room'&&m.code===mp.code&&Array.isArray(m.players)){
-    mp.host=m.host;mp.battle=m.battle;mpApply();const ids=new Set();for(const p of m.players){if(p.id===mp.id)continue;ids.add(p.id);let peer=mp.peers.get(p.id);
+    mp.host=m.host;const nextFloor=m.floor||1;if(nextFloor!==mp.floor){mp.floor=nextFloor;mp.initialized=false;mp.cleared=false;if(running){level=nextFloor-1;advanceDungeonFloor();}}if(Number.isFinite(m.rewards)){if(mp.rewards!==null&&running&&m.rewards>mp.rewards){data.gold+=m.rewards-mp.rewards;persist();drawWeapons();drawSkills();drawAuras();}mp.rewards=m.rewards;}mp.battle=m.battle;mpApply();const ids=new Set();for(const p of m.players){if(p.id===mp.id)continue;ids.add(p.id);let peer=mp.peers.get(p.id);
      if(!peer){const mesh=new THREE.Mesh(new THREE.CapsuleGeometry(.42,1.1,4,8),new THREE.MeshStandardMaterial({color:0x39d9c0,emissive:0x12665c}));scene.add(mesh);peer={mesh,x:p.x,z:p.y};mesh.position.set(p.x,1,p.y);mp.peers.set(p.id,peer)}
      peer.x=p.x;peer.z=p.y;
     }for(const id of mp.peers.keys())if(!ids.has(id))mpRemove(id);
-    mpStatus(mp.cleared?'Shared battle cleared! Leave room to start another battle.':'Room '+mp.code+' · '+m.players.length+'/4 · '+m.players.map(p=>p.name).join(', '));
+    mpStatus(mp.cleared?'Shared battle cleared! Next floor shortly.':'Room '+mp.code+' · '+m.players.length+'/4 · '+m.players.map(p=>p.name).join(', '));
    }
   };
   ws.onclose=()=>{if(mp.socket===ws){mpReset();mpStatus('Disconnected. Rejoin to reconnect.')}};
