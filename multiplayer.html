@@ -3927,7 +3927,7 @@ function frame(){
  function mpApply(){if(!running||!mp.battle)return; if(!mp.initialized){enemies.forEach((e,i)=>e.mpId=i);mp.initialized=true;} for(const e of [...enemies]){const b=mp.battle.enemies[e.mpId];if(!b||b.hp<=0){removeEnemyHealthBar(e);scene.remove(e.obj);disposeTransientObject(e.obj);enemies.splice(enemies.indexOf(e),1);continue;}e.hp=b.hp;updateEnemyHealthBar(e);if(mp.host!==mp.id){e.obj.position.x=b.x;e.obj.position.z=b.z;}}if(mp.battle.cleared&&!mp.cleared){mp.cleared=true;mpStatus('Shared battle cleared! Next floor shortly.');}}
  const mpPanel=document.createElement('section');
  mpPanel.style.cssText='padding:12px;border:1px solid #7561a0;border-radius:10px;margin:8px 0;color:white;background:#211a30';
- mpPanel.innerHTML='<strong>ONLINE PARTY — battle alpha</strong><p>Shared battles, automatic floor progression and party gold. Experimental co-op.</p><input id="mpName" maxlength="24" placeholder="Player name" aria-label="Player name"><input id="mpCode" maxlength="12" placeholder="Room code" aria-label="Room code"><button id="mpCreate">Create Room</button> <button id="mpJoin">Join Room</button> <button id="mpLeave">Leave Room</button> <button id="mpInvite" disabled>Invite to Room</button><input id="mpInviteUrl" readonly hidden aria-label="Room invite link"><p id="mpStatus" role="status">Offline</p>';
+ mpPanel.innerHTML='<strong>ONLINE PARTY — battle alpha</strong><p>Shared battles, automatic floor progression and party gold. Experimental co-op.</p><input id="mpName" maxlength="24" placeholder="Player name" aria-label="Player name"><input id="mpCode" maxlength="12" placeholder="Room code" aria-label="Room code"><button id="mpCreate">Create Room</button> <button id="mpJoin">Join Room</button> <button id="mpLeave">Leave Room</button> <button type="button" id="mpInvite" disabled>Invite to Room</button><input id="mpInviteUrl" readonly hidden aria-label="Room invite link" style="width:100%;user-select:text"><p id="mpInviteFeedback" aria-live="polite"></p><p id="mpStatus" role="status">Offline</p>';
  $('start').insertAdjacentElement('afterend',mpPanel);
  $('mpName').value=leaderboardPlayerName();
  $('leaderboardName').addEventListener('input',()=>{$('mpName').value=leaderboardPlayerName()});
@@ -3963,12 +3963,15 @@ function frame(){
  for(const p of mp.peers.values()){p.mesh.visible=running;p.mesh.position.lerp(new THREE.Vector3(p.x,1,p.z),.25)}}
 
 
- $('mpInvite').onclick=async()=>{
-  if(!mp.code)return;
-  const url=new URL(location.pathname,location.origin);url.searchParams.set('room',mp.code);
+ $('mpInvite').onclick=async(event)=>{
+  event.preventDefault();event.stopPropagation();
+  const code=mp.code;
+  if(!code||mp.socket?.readyState!==WebSocket.OPEN){mpStatus('Connect to a room first.');return;}
+  const url=new URL('https://beastshade666.github.io/shadow-dungeons/multiplayer.html');
+  url.searchParams.set('room',code);
   const field=$('mpInviteUrl');field.value=url.href;field.hidden=false;
-  // Copy without launching a native share sheet, which can suspend mobile WebSockets.
-  try{await navigator.clipboard.writeText(url.href);mpStatus('Invite link copied. Paste it into your chat. Keep this game tab open.');}catch{field.focus();field.select();}
+  try{await navigator.clipboard.writeText(url.href);$('mpInviteFeedback').textContent='Link copied. Paste it into your message.';}
+  catch{field.focus();field.select();$('mpInviteFeedback').textContent='Copy the selected link manually.';}
  };
  const inviteCode=(new URLSearchParams(location.search).get('room')||'').toUpperCase();
  if(/^[A-F0-9]{12}$/.test(inviteCode)){$('mpCode').value=inviteCode;mpStatus('Room invitation received. Choose your player name in the main menu and select Join Room.');}
