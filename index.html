@@ -1614,7 +1614,7 @@ function refresh(){
  $('reaperV2Credit').hidden=data.character!=='reaper2';
  $('wallet').textContent='Gold: '+data.gold;
  $('stats').textContent='❤️ '+Math.max(0,Math.ceil(hp))+'/'+maxHealth()+'  🪙 '+data.gold;
- $('stage').textContent='Floor '+level+' · '+(['Crypt','Goblin Warrens','Stone Catacombs','Shadow Realm','Titan Nest','Abyss'][Math.floor((level-1)/10)%6])+(isWilloFloor()?' · 🦄 Princess Willo · Healing Sanctuary':isOverlordFloor()?' · ☠️ ABYSS OVERLORD · MEGA BOSS':bossLoot?' · 🧰 Collect boss loot':level%3===0?' · BOSS':' · Monsters '+enemies.length);
+ $('stage').textContent='Floor '+level+' · '+(['Crypt','Goblin Warrens','Stone Catacombs','Shadow Realm','Titan Nest','Abyss'][Math.floor((level-1)/10)%6])+(isWilloFloor()?' · 🦄 Princess Willo · Healing Sanctuary':isOverlordFloor()?' · ☠️ ABYSS OVERLORD · MEGA BOSS':bossLoot?' · 🧰 Collect boss loot':level%14===0?' · BOSS':' · Monsters '+enemies.length);
  updateCharacterPortrait();
 }
 function equipSkeleton(g,type){
@@ -1800,7 +1800,7 @@ function terrainForFloor(){
   if(o.material)for(const m of (Array.isArray(o.material)?o.material:[o.material]))if(m!==crackedFloorMaterial)m.dispose();
  });
  terrainGroup.clear();obstacles.length=0;dungeonWallSegments.length=0;dungeonDoorways.length=0;perimeterWallSides.length=0;
- const boss=level%3===0,theme=(level-1)%6;
+ const boss=level%14===0,theme=(level-1)%6;
  const palette=[
   {ground:0x30283d,stone:0x554534,accent:0x9357d5,crate:0x6b4732},
   {ground:0x243c44,stone:0x527b8a,accent:0x55dfff,crate:0x466879},
@@ -2298,8 +2298,8 @@ function spawn(){
  for(const e of enemies){removeEnemyHealthBar(e);scene.remove(e.obj);disposeTransientObject(e.obj)}enemies=[];
  if(isWilloFloor()){createWilloSanctuary();refresh();return}
  const overlordFloor=isOverlordFloor();
- const bossFloor=overlordFloor||level%3===0,count=bossFloor?1:Math.min(3+level,10);
- // New monster roster every ten floors, while bosses remain every third floor.
+ const bossFloor=overlordFloor||level%14===0,count=bossFloor?1:Math.min(3+level,10);
+ // New monster roster every ten floors, while bosses remain every fourteenth floor.
  const tier=Math.floor((level-1)/10);
  const factions=[
   ['slime','skeleton','bat'],
