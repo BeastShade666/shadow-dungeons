@@ -16,7 +16,7 @@ const server=http.createServer((req,res)=>{
 });
 const wss = new WebSocketServer({server,maxPayload:16384});
 const send = (s,m)=>{if(s.readyState===WebSocket.OPEN)s.send(JSON.stringify(m));};
-const livingHost=r=>(r.battleHost&&[...r.members].some(p=>p.id===r.battleHost&&p.active&&!p.dead)?r.battleHost:[...r.members].find(p=>p.active&&!p.dead)?.id||[...r.members][0]?.id);
+const livingHost=r=>r.battleHost&&[...r.members].some(p=>p.id===r.battleHost)?r.battleHost:[...r.members][0]?.id;
 const snapshot = r=>{for(const s of r.members)send(s,{type:'room',code:r.code,battle:r.battle||null,chest:r.chest||null,floor:r.floor||1,rewards:r.rewards||0,host:livingHost(r),players:[...r.members].map(p=>({id:p.id,name:p.name,x:p.x,y:p.y,yaw:p.yaw||0,character:p.character||'reaper',weapon:p.weapon||'sword',active:!!p.active,dead:!!p.dead,attack:p.attack||0,attackKind:p.attackKind||'normal'}))});};
 function nextFloor(r){r.floor++;if(r.floor%15===0)for(const p of r.members)p.dead=false;for(const p of r.members)if(p.active)record(p.name,r.floor);r.battle=null;r.battleHost=null;r.chest=null;r.ready=new Set();snapshot(r);}
 function partyReady(r,s){r.ready??=new Set();r.ready.add(s.id);const active=[...r.members].filter(p=>p.active&&!p.dead);if(active.length&&active.every(p=>r.ready.has(p.id))&&!r.advancing){r.advancing=true;setTimeout(()=>{r.advancing=false;nextFloor(r);},3200).unref();}}
@@ -42,7 +42,7 @@ wss.on('connection',s=>{
     }else if(m.type==='leave'){leave(s);}
     else if(m.type==='battleInit'&&!s.dead&&s.room&&m.floor===s.room.floor&&!s.room.battle&&Array.isArray(m.enemies)&&m.enemies.length<=128){
  const es=m.enemies;if(!es.length||!es.every(e=>e&&Number.isFinite(e.hp)&&e.hp>0&&e.hp<=10000000&&Number.isFinite(e.x)&&Number.isFinite(e.z)))return;
- s.room.battleHost=s.id;s.room.battle={floor:s.room.floor,enemies:es.map((e,i)=>({id:i,hp:e.hp,x:e.x,z:e.z})),cleared:false};snapshot(s.room);
+ s.room.battleHost=livingHost(s.room);s.room.battle={floor:s.room.floor,enemies:es.map((e,i)=>({id:i,hp:e.hp,x:e.x,z:e.z})),cleared:false};snapshot(s.room);
  }else if(m.type==='battlePositions'&&s.room?.battle&&livingHost(s.room)===s.id&&Array.isArray(m.enemies)&&m.enemies.length<=128){
  for(const p of m.enemies){if(!p||!Number.isInteger(p.id)||!Number.isFinite(p.x)||!Number.isFinite(p.z))continue;const e=s.room.battle.enemies[p.id];if(e&&e.hp>0){e.x=Math.max(-1000,Math.min(1000,p.x));e.z=Math.max(-1000,Math.min(1000,p.z));}}
  }else if(m.type==='hit'&&!s.dead&&s.room?.battle&&m.floor===s.room.floor&&Number.isInteger(m.id)&&Number.isFinite(m.damage)&&m.damage>0){
