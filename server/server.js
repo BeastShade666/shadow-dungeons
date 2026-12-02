@@ -8,7 +8,7 @@ const server = http.createServer((req,res)=>{
 });
 const wss = new WebSocketServer({server,maxPayload:16384});
 const send = (s,m)=>{if(s.readyState===WebSocket.OPEN)s.send(JSON.stringify(m));};
-const snapshot = r=>{for(const s of r.members)send(s,{type:'room',code:r.code,battle:r.battle||null,host:[...r.members][0]?.id,players:[...r.members].map(p=>({id:p.id,name:p.name,x:p.x,y:p.y}))});};
+const snapshot = r=>{for(const s of r.members)send(s,{type:'room',code:r.code,battle:r.battle||null,floor:r.floor||1,rewards:r.rewards||0,host:[...r.members][0]?.id,players:[...r.members].map(p=>({id:p.id,name:p.name,x:p.x,y:p.y}))});};
 function leave(s){const r=s.room;if(!r)return;s.room=null;r.members.delete(s);if(!r.members.size)rooms.delete(r.code);else snapshot(r);}
 wss.on('connection',s=>{
   if(wss.clients.size>200){s.close(1013,'Server full');return;}
@@ -21,18 +21,20 @@ wss.on('connection',s=>{
     let m;try{m=JSON.parse(raw.toString());}catch{return;}if(!m||typeof m!=='object')return;
     if(m.type==='create'||m.type==='join'){
       let r;
-      if(m.type==='create'){if(rooms.size>=100)return send(s,{type:'error',message:'Server full'});let code;do{code=crypto.randomBytes(6).toString('hex').toUpperCase();}while(rooms.has(code));r={code,members:new Set()};}
+      if(m.type==='create'){if(rooms.size>=100)return send(s,{type:'error',message:'Server full'});let code;do{code=crypto.randomBytes(6).toString('hex').toUpperCase();}while(rooms.has(code));r={code,members:new Set(),floor:1,rewards:0};}
       else {r=rooms.get(String(m.code||'').trim().toUpperCase());if(!r||r.members.size>=4&&!r.members.has(s))return send(s,{type:'error',message:'Room unavailable or full'});}
       if(s.room===r)return snapshot(r);
       leave(s);rooms.set(r.code,r);s.room=r;s.name=String(m.name||'Adventurer').slice(0,24);s.x=0;s.y=0;r.members.add(s);send(s,{type:'joined',id:s.id,code:r.code});snapshot(r);
     }else if(m.type==='leave'){leave(s);}
     else if(m.type==='battleInit'&&s.room&&[...s.room.members][0]===s&&!s.room.battle&&Array.isArray(m.enemies)&&m.enemies.length<=10){
  const es=m.enemies;if(!es.length||!es.every(e=>e&&Number.isFinite(e.hp)&&e.hp>0&&e.hp<=100000&&Number.isFinite(e.x)&&Number.isFinite(e.z)))return;
- s.room.battle={enemies:es.map((e,i)=>({id:i,hp:e.hp,x:e.x,z:e.z})),cleared:false};snapshot(s.room);
+ s.room.battle={floor:s.room.floor,enemies:es.map((e,i)=>({id:i,hp:e.hp,x:e.x,z:e.z})),cleared:false};snapshot(s.room);
  }else if(m.type==='battlePositions'&&s.room?.battle&&[...s.room.members][0]===s&&Array.isArray(m.enemies)&&m.enemies.length<=10){
  for(const p of m.enemies){if(!p||!Number.isInteger(p.id)||!Number.isFinite(p.x)||!Number.isFinite(p.z))continue;const e=s.room.battle.enemies[p.id];if(e&&e.hp>0){e.x=Math.max(-1000,Math.min(1000,p.x));e.z=Math.max(-1000,Math.min(1000,p.z));}}
- }else if(m.type==='hit'&&s.room?.battle&&Number.isInteger(m.id)&&Number.isFinite(m.damage)&&m.damage>0){
- const b=s.room.battle,e=b.enemies[m.id];if(e&&e.hp>0){e.hp=Math.max(0,e.hp-Math.min(100,m.damage));b.cleared=b.enemies.every(e=>e.hp<=0);snapshot(s.room);}
+ }else if(m.type==='hit'&&s.room?.battle&&m.floor===s.room.floor&&Number.isInteger(m.id)&&Number.isFinite(m.damage)&&m.damage>0){
+ const b=s.room.battle,e=b.enemies[m.id];if(e&&e.hp>0){e.hp=Math.max(0,e.hp-Math.min(100,m.damage));b.cleared=b.enemies.every(e=>e.hp<=0);if(b.cleared){const r=s.room;r.rewards+=r.floor%3===0?30:5*b.enemies.length;setTimeout(()=>{if(r.battle===b){r.floor++;if(r.floor%15===0)r.floor++;r.battle=null;snapshot(r);}},3000).unref();}snapshot(s.room);}
+ }else if(m.type==='enemyAttack'&&s.room?.battle&&[...s.room.members][0]===s&&m.floor===s.room.floor&&Number.isInteger(m.id)){
+ const r=s.room,e=r.battle.enemies[m.id];if(e&&e.hp>0&&Date.now()-(e.lastAttack||0)>1000){e.lastAttack=Date.now();for(const p of r.members)if(p!==s&&Math.hypot(p.x-e.x,p.y-e.z)<3)send(p,{type:'enemyDamage',floor:r.floor,amount:10});}
  }else if(m.type==='move'&&s.room&&Number.isFinite(m.x)&&Number.isFinite(m.y)){s.x=Math.max(-1000,Math.min(1000,m.x));s.y=Math.max(-1000,Math.min(1000,m.y));}
   });
 });
