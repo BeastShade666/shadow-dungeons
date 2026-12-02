@@ -3962,8 +3962,8 @@ function frame(){
   if(!mp.code)return;
   const url=new URL(location.pathname,location.origin);url.searchParams.set('room',mp.code);
   const field=$('mpInviteUrl');field.value=url.href;field.hidden=false;
-  if(navigator.share){try{await navigator.share({title:'Shadow Dungeons',text:'Join my dungeon party!',url:url.href});return;}catch(e){if(e.name==='AbortError')return;}}
-  try{await navigator.clipboard.writeText(url.href);mpStatus('Invite link copied. Send it to your friends.');}catch{field.focus();field.select();}
+  // Copy without launching a native share sheet, which can suspend mobile WebSockets.
+  try{await navigator.clipboard.writeText(url.href);mpStatus('Invite link copied. Paste it into your chat. Keep this game tab open.');}catch{field.focus();field.select();}
  };
  const inviteCode=(new URLSearchParams(location.search).get('room')||'').toUpperCase();
  if(/^[A-F0-9]{12}$/.test(inviteCode)){$('mpCode').value=inviteCode;mpStatus('Room invitation received. Enter your name and select Join Room.');}
