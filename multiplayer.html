@@ -3921,6 +3921,7 @@ function frame(){
 }
 
  // Multiplayer movement alpha: local combat is not shared.
+ const mpToken=crypto.randomUUID();
  const mp={socket:null,id:null,code:null,peers:new Map(),last:0,battle:null,host:null,initialized:false,cleared:false,floor:1,rewards:null};
  function mpSend(m){if(mp.socket?.readyState===WebSocket.OPEN)mp.socket.send(JSON.stringify(m))}
  function mpApply(){if(!running||!mp.battle)return; if(!mp.initialized){enemies.forEach((e,i)=>e.mpId=i);mp.initialized=true;} for(const e of [...enemies]){const b=mp.battle.enemies[e.mpId];if(!b||b.hp<=0){removeEnemyHealthBar(e);scene.remove(e.obj);disposeTransientObject(e.obj);enemies.splice(enemies.indexOf(e),1);continue;}e.hp=b.hp;updateEnemyHealthBar(e);if(mp.host!==mp.id){e.obj.position.x=b.x;e.obj.position.z=b.z;}}if(mp.battle.cleared&&!mp.cleared){mp.cleared=true;mpStatus('Shared battle cleared! Next floor shortly.');}}
@@ -3941,10 +3942,10 @@ function frame(){
   if(type==='join'&&!/^[A-F0-9]{12}$/.test(code)){mpStatus('Enter a valid 12-character room code.');return}
   if(mp.socket)mp.socket.close();mpReset();mpStatus('Connecting… Free hosting may take a minute.');
   const ws=new WebSocket('wss://shadow-dungeons-online.onrender.com');mp.socket=ws;
-  ws.onopen=()=>ws.send(JSON.stringify({type,name,code}));
+  ws.onopen=()=>ws.send(JSON.stringify({type,name,code,token:mpToken}));
   ws.onmessage=e=>{if(mp.socket!==ws)return;let m;try{m=JSON.parse(e.data)}catch{return}
    if(m.type==='enemyDamage'){if(running&&m.floor===mp.floor)hurtHero(m.amount);return;}
-   if(m.type==='error'){mpStatus(m.message);return}
+   if(m.type==='error'){mp.retry=false;mpStatus(m.message);return}
    if(m.type==='joined'){mp.id=m.id;mp.code=m.code;$('mpCode').value=m.code;mpStatus('Room '+m.code+' — press Start Dungeon when ready.');return}
    if(m.type==='room'&&m.code===mp.code&&Array.isArray(m.players)){
     mp.host=m.host||m.players[0]?.id;const nextFloor=m.floor||1;if(nextFloor!==mp.floor){mp.floor=nextFloor;mp.initialized=false;mp.cleared=false;if(running){level=nextFloor-1;advanceDungeonFloor();}}if(Number.isFinite(m.rewards)){if(mp.rewards!==null&&running&&m.rewards>mp.rewards){data.gold+=m.rewards-mp.rewards;persist();drawWeapons();drawSkills();drawAuras();}mp.rewards=m.rewards;}mp.battle=m.battle;mpApply();const ids=new Set();for(const p of m.players){if(p.id===mp.id)continue;ids.add(p.id);let peer=mp.peers.get(p.id);
@@ -3954,7 +3955,7 @@ function frame(){
     mpStatus(mp.cleared?'Shared battle cleared! Next floor shortly.':'Room '+mp.code+' · '+m.players.length+'/4 · '+m.players.map(p=>p.name).join(', '));
    }
   };
-  ws.onclose=()=>{if(mp.socket===ws){const previous=mp.code||$('mpCode').value;mpReset();if(/^[A-F0-9]{12}$/.test(previous)){$('mpCode').value=previous;mpStatus('Connection interrupted. Reconnecting when game is visible…');mp.retry=true;if(!document.hidden)setTimeout(()=>{if(mp.retry&&mp.socket===ws&&!document.hidden){mp.retry=false;mpConnect('join')}},1500);}else mpStatus('Disconnected. Create or join a room.')}};
+  ws.onclose=event=>{if(mp.socket===ws){if(event.code===4001){mpReset();mpStatus('Connection replaced by another session.');return;}const previous=mp.code||$('mpCode').value;mpReset();if(/^[A-F0-9]{12}$/.test(previous)){$('mpCode').value=previous;mpStatus('Connection interrupted. Reconnecting when game is visible…');mp.retry=true;if(!document.hidden)setTimeout(()=>{if(mp.retry&&mp.socket===ws&&!document.hidden){mp.retry=false;mpConnect('join')}},1500);}else mpStatus('Disconnected. Create or join a room.')}};
   ws.onerror=()=>{if(mp.socket===ws)mpStatus('Connection failed. Try again.')};
  }
  $('mpCreate').onclick=()=>mpConnect('create');$('mpJoin').onclick=()=>mpConnect('join');$('mpLeave').onclick=()=>{mp.retry=false;if(mp.socket)mp.socket.close();mp.socket=null;mpReset();mpStatus('Offline')};
