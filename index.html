@@ -2261,8 +2261,26 @@ function updateWilloSanctuary(dt){
   refresh();
  }
 }
-function advanceDungeonFloor(){
- level++;recordLeaderboardFloor(level);
+let mysteryPanel=null,mysteryMoves=null;
+function clearMysteryDoors(){if(mysteryPanel)mysteryPanel.remove();mysteryPanel=null;mysteryMoves=null;}
+function mysteryEligible(f){return f>1&&f%14!==0&&f%15!==0&&f%50!==0;}
+function mysteryDestination(f,delta){const target=Math.max(1,f+delta);if(delta>0)for(let n=f+1;n<=target;n++)if(n%14===0||n%15===0||n%50===0)return n;return target;}
+function showMysteryDoors(online=false,canChoose=true){
+ if(!running)return;
+ if(!mysteryPanel){
+  mysteryPanel=document.createElement('div');mysteryPanel.id='mysteryDoors';mysteryPanel.style.cssText='position:fixed;z-index:1100;top:50%;left:50%;transform:translate(-50%,-50%);width:min(90vw,340px);padding:18px;background:#181322;border:2px solid #82718e;border-radius:12px;color:white;text-align:center;box-shadow:0 8px 40px #000b';
+  const heading=document.createElement('h3');heading.textContent='Mystery Doors';mysteryPanel.appendChild(heading);
+  const hint=document.createElement('p');hint.id='mysteryHint';mysteryPanel.appendChild(hint);
+  const row=document.createElement('div');row.style.cssText='display:flex;gap:16px;justify-content:center';mysteryPanel.appendChild(row);
+  if(!online){const a=1+Math.floor(Math.random()*3),b=-(1+Math.floor(Math.random()*3));mysteryMoves=Math.random()<.5?[a,b]:[b,a];}
+  for(let i=0;i<2;i++){const button=document.createElement('button');button.type='button';button.textContent='?';button.setAttribute('aria-label','Mystery door '+(i+1));button.style.cssText='width:105px;height:145px;border:6px solid #77717d;border-radius:48px 48px 4px 4px;background:repeating-linear-gradient(90deg,#513725 0px,#513725 18px,#322217 19px,#322217 22px);color:#e6d5aa;font-size:42px;cursor:pointer';button.onclick=()=>{if(button.disabled)return;if(!mysteryMoves)return;const target=mysteryDestination(level,mysteryMoves[i]);clearMysteryDoors();advanceDungeonFloor(target);};row.appendChild(button);}
+  document.body.appendChild(mysteryPanel);
+ }
+ mysteryPanel.querySelector('#mysteryHint').textContent=canChoose?'Choose a door. One leads forward, one backward.':'Waiting for the host to choose a door.';
+ for(const button of mysteryPanel.querySelectorAll('button'))button.disabled=!canChoose;
+}
+function advanceDungeonFloor(target=level+1){
+ level=target;recordLeaderboardFloor(level);
  if((level%15)!==0)hp=Math.min(maxHealth(),hp+25);
  clearBellVines();
  clearPlayerProjectiles();
@@ -2290,6 +2308,7 @@ function updateBossLoot(dt){
  advanceDungeonFloor();
 }
 function spawn(){
+ clearMysteryDoors();
  clearMonsterShots();
  clearWilloSanctuary();
  clearBossLoot();
@@ -2340,7 +2359,7 @@ function spawn(){
  }
  refresh();
 }
-function show(message){clearMonsterShots();setPaused(false);clearPlayerProjectiles();clearBossLoot();bellStaff.rotation.set(0,0,0);drawLeaderboard();resetStick();running=false;document.body.classList.add('menu-open');$('panel').style.display='flex';window.scrollTo(0,0);$('controls').style.display='none';$('message').textContent=message;fullscreenAttempted=false;void exitGameFullscreen();scheduleGameViewport();refresh()}
+function show(message){clearMysteryDoors();clearMonsterShots();setPaused(false);clearPlayerProjectiles();clearBossLoot();bellStaff.rotation.set(0,0,0);drawLeaderboard();resetStick();running=false;document.body.classList.add('menu-open');$('panel').style.display='flex';window.scrollTo(0,0);$('controls').style.display='none';$('message').textContent=message;fullscreenAttempted=false;void exitGameFullscreen();scheduleGameViewport();refresh()}
 let paused=false,pauseStarted=0;
 function setPaused(next){
  if(!running&&next)return;
@@ -2607,7 +2626,7 @@ function damageEnemy(e,amount,soundType=data.weapon){
     clearPlayerProjectiles();
     for(const b of bossBolts){scene.remove(b.obj);disposeTransientObject(b.obj)}
     bossBolts.length=0;
-   }else advanceDungeonFloor();
+   }else if(mysteryEligible(level))showMysteryDoors();else advanceDungeonFloor();
   }
  }
  refresh();
