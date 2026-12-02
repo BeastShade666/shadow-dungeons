@@ -9,7 +9,7 @@ const server = http.createServer((req,res)=>{
 const wss = new WebSocketServer({server,maxPayload:16384});
 const send = (s,m)=>{if(s.readyState===WebSocket.OPEN)s.send(JSON.stringify(m));};
 const snapshot = r=>{for(const s of r.members)send(s,{type:'room',code:r.code,battle:r.battle||null,floor:r.floor||1,rewards:r.rewards||0,host:[...r.members][0]?.id,players:[...r.members].map(p=>({id:p.id,name:p.name,x:p.x,y:p.y}))});};
-function leave(s){const r=s.room;if(!r)return;s.room=null;r.members.delete(s);if(!r.members.size)rooms.delete(r.code);else snapshot(r);}
+function leave(s){const r=s.room;if(!r)return;s.room=null;r.members.delete(s);if(!r.members.size){setTimeout(()=>{if(!r.members.size&&rooms.get(r.code)===r)rooms.delete(r.code);},180000).unref();}else snapshot(r);}
 wss.on('connection',s=>{
   if(wss.clients.size>200){s.close(1013,'Server full');return;}
   s.id=crypto.randomUUID();s.alive=true;s.on('pong',()=>s.alive=true);
@@ -39,5 +39,5 @@ wss.on('connection',s=>{
   });
 });
 setInterval(()=>{for(const r of rooms.values())snapshot(r);},100).unref();
-setInterval(()=>{for(const s of wss.clients){if(!s.alive){s.terminate();continue;}s.alive=false;s.ping();}},30000).unref();
+setInterval(()=>{for(const s of wss.clients){if(!s.alive){s.missed=(s.missed||0)+1;if(s.missed>=4){s.terminate();continue;}}else s.missed=0;s.alive=false;s.ping();}},30000).unref();
 server.listen(Number(process.env.PORT)||8080,'0.0.0.0');
