@@ -2579,7 +2579,7 @@ function heroCanHit(e){
 }
 function damageEnemy(e,amount,soundType=data.weapon){
  if(!enemies.includes(e)||!heroCanHit(e))return;
- if(mp.code){if(mp.battle&&Number.isInteger(e.mpId)){mpSend({type:'hit',id:e.mpId,floor:mp.floor,damage:amount*attackPower()});weaponSound(soundType)}return;}
+ if(mp.code){if(mp.battle&&Number.isInteger(e.mpId)){mpSend({type:'hit',id:e.mpId,floor:mp.floor,damage:amount*attackPower()});weaponSound(soundType)}else{mpStatus('Waiting for host battle synchronization…');}return;}
  weaponSound(soundType);
  if(!enemies.includes(e))return;
  if(e.kind==='boss'&&e.dodgeTime>0)return;
@@ -3841,7 +3841,7 @@ function frame(){
    bodyMoveTarget=1;
   }
   for(const e of enemies){
-   if(mp.code&&mp.host!==mp.id)continue;
+   if(mp.code&&mp.battle&&mp.host&&mp.host!==mp.id)continue;
    e.rootTime=Math.max(0,(e.rootTime||0)-dt);
    e.phase+=dt;e.cooldown-=dt;if(e.kind==='boss'){e.dodgeCooldown-=dt;e.dodgeTime=Math.max(0,e.dodgeTime-dt)}
    const dx=hero.position.x-e.obj.position.x,dz=hero.position.z-e.obj.position.z,dist=Math.hypot(dx,dz);
@@ -3943,7 +3943,7 @@ function frame(){
    if(m.type==='error'){mpStatus(m.message);return}
    if(m.type==='joined'){mp.id=m.id;mp.code=m.code;$('mpCode').value=m.code;mpStatus('Room '+m.code+' — press Start Dungeon when ready.');return}
    if(m.type==='room'&&m.code===mp.code&&Array.isArray(m.players)){
-    mp.host=m.host;const nextFloor=m.floor||1;if(nextFloor!==mp.floor){mp.floor=nextFloor;mp.initialized=false;mp.cleared=false;if(running){level=nextFloor-1;advanceDungeonFloor();}}if(Number.isFinite(m.rewards)){if(mp.rewards!==null&&running&&m.rewards>mp.rewards){data.gold+=m.rewards-mp.rewards;persist();drawWeapons();drawSkills();drawAuras();}mp.rewards=m.rewards;}mp.battle=m.battle;mpApply();const ids=new Set();for(const p of m.players){if(p.id===mp.id)continue;ids.add(p.id);let peer=mp.peers.get(p.id);
+    mp.host=m.host||m.players[0]?.id;const nextFloor=m.floor||1;if(nextFloor!==mp.floor){mp.floor=nextFloor;mp.initialized=false;mp.cleared=false;if(running){level=nextFloor-1;advanceDungeonFloor();}}if(Number.isFinite(m.rewards)){if(mp.rewards!==null&&running&&m.rewards>mp.rewards){data.gold+=m.rewards-mp.rewards;persist();drawWeapons();drawSkills();drawAuras();}mp.rewards=m.rewards;}mp.battle=m.battle;mpApply();const ids=new Set();for(const p of m.players){if(p.id===mp.id)continue;ids.add(p.id);let peer=mp.peers.get(p.id);
      if(!peer){const mesh=new THREE.Mesh(new THREE.CapsuleGeometry(.42,1.1,4,8),new THREE.MeshStandardMaterial({color:0x39d9c0,emissive:0x12665c}));scene.add(mesh);peer={mesh,x:p.x,z:p.y};mesh.position.set(p.x,1,p.y);mp.peers.set(p.id,peer)}
      peer.x=p.x;peer.z=p.y;
     }for(const id of mp.peers.keys())if(!ids.has(id))mpRemove(id);
