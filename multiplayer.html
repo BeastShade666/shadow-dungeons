@@ -2579,7 +2579,13 @@ function heroCanHit(e){
 }
 function damageEnemy(e,amount,soundType=data.weapon){
  if(!enemies.includes(e)||!heroCanHit(e))return;
- if(mp.code){if(mp.battle&&Number.isInteger(e.mpId)){mpSend({type:'hit',id:e.mpId,floor:mp.floor,damage:amount*attackPower()});weaponSound(soundType)}else{mpStatus('Waiting for host battle synchronization…');}return;}
+ if(mp.code){
+ const id=Number.isInteger(e.mpId)?e.mpId:enemies.indexOf(e);
+ const hit={type:'hit',id,floor:mp.floor,damage:amount*attackPower()};
+ if(!mp.battle){mpInitBattle();mp.pendingHits.push(hit);if(mp.pendingHits.length>32)mp.pendingHits.shift();}
+ else mpSend(hit);
+ weaponSound(soundType);e.hitFlash=.16;return;
+ }
  weaponSound(soundType);
  if(!enemies.includes(e))return;
  if(e.kind==='boss'&&e.dodgeTime>0)return;
@@ -3927,7 +3933,7 @@ function frame(){
 
  // Multiplayer movement alpha: local combat is not shared.
  const mpToken=crypto.randomUUID();
- const mp={socket:null,id:null,code:null,peers:new Map(),last:0,battle:null,host:null,initialized:false,cleared:false,floor:1,rewards:null};
+ const mp={pendingHits:[],socket:null,id:null,code:null,peers:new Map(),last:0,battle:null,host:null,initialized:false,cleared:false,floor:1,rewards:null};
  function mpSend(m){if(mp.socket?.readyState===WebSocket.OPEN)mp.socket.send(JSON.stringify(m))}
  function mpApply(){if(!running||!mp.battle)return; if(!mp.initialized){enemies.forEach((e,i)=>e.mpId=i);mp.initialized=true;} for(const e of [...enemies]){const b=mp.battle.enemies[e.mpId];if(!b||b.hp<=0){removeEnemyHealthBar(e);scene.remove(e.obj);disposeTransientObject(e.obj);enemies.splice(enemies.indexOf(e),1);continue;}e.hp=b.hp;updateEnemyHealthBar(e);if(mp.host!==mp.id){e.obj.position.x=b.x;e.obj.position.z=b.z;}}if(mp.battle.cleared&&!mp.cleared){mp.cleared=true;mpStatus('Shared battle cleared! Next floor shortly.');}}
  const mpPanel=document.createElement('section');
@@ -3940,7 +3946,7 @@ function frame(){
  const mpHud=document.createElement('div');mpHud.style.cssText='position:fixed;top:8px;right:8px;z-index:1000;background:#201a30e8;color:white;padding:8px;border-radius:8px;font:12px system-ui;display:none;max-width:45vw;pointer-events:none';document.body.appendChild(mpHud);
  function mpStatus(t){$('mpInvite').disabled=!mp.code;if(!mp.code){$('mpInviteUrl').hidden=true;$('mpInviteUrl').value='';}$('mpStatus').textContent=t;mpHud.textContent=t;mpHud.style.display=mp.code?'block':'none'}
  function mpRemove(id){const p=mp.peers.get(id);if(!p)return;scene.remove(p.mesh);p.mesh.geometry.dispose();p.mesh.material.dispose();mp.peers.delete(id)}
- function mpReset(){mp.id=null;mp.code=null;mp.battle=null;mp.host=null;mp.initialized=false;mp.cleared=false;mp.floor=1;mp.rewards=null;for(const id of mp.peers.keys())mpRemove(id);mpHud.style.display='none'}
+ function mpReset(){mp.pendingHits=[];mp.id=null;mp.code=null;mp.battle=null;mp.host=null;mp.initialized=false;mp.cleared=false;mp.floor=1;mp.rewards=null;for(const id of mp.peers.keys())mpRemove(id);mpHud.style.display='none'}
  function mpConnect(type){
  mp.retry=false;
   const name=leaderboardPlayerName()||'Adventurer',code=$('mpCode').value.trim().toUpperCase();
@@ -3953,7 +3959,7 @@ function frame(){
    if(m.type==='error'){mp.retry=false;mpStatus(m.message);return}
    if(m.type==='joined'){mp.id=m.id;mp.code=m.code;$('mpCode').value=m.code;mpStatus('Room '+m.code+' — press Start Dungeon when ready.');return}
    if(m.type==='room'&&m.code===mp.code&&Array.isArray(m.players)){
-    mp.host=m.host||m.players[0]?.id;const nextFloor=m.floor||1;if(nextFloor!==mp.floor){mp.floor=nextFloor;mp.initialized=false;mp.cleared=false;if(running){level=nextFloor-1;advanceDungeonFloor();}}if(Number.isFinite(m.rewards)){if(mp.rewards!==null&&running&&m.rewards>mp.rewards){data.gold+=m.rewards-mp.rewards;persist();drawWeapons();drawSkills();drawAuras();}mp.rewards=m.rewards;}mp.battle=m.battle;mpApply();const ids=new Set();for(const p of m.players){if(p.id===mp.id)continue;ids.add(p.id);let peer=mp.peers.get(p.id);
+    mp.host=m.host||m.players[0]?.id;const nextFloor=m.floor||1;if(nextFloor!==mp.floor){mp.floor=nextFloor;mp.initialized=false;mp.cleared=false;if(running){level=nextFloor-1;advanceDungeonFloor();}}if(Number.isFinite(m.rewards)){if(mp.rewards!==null&&running&&m.rewards>mp.rewards){data.gold+=m.rewards-mp.rewards;persist();drawWeapons();drawSkills();drawAuras();}mp.rewards=m.rewards;}mp.battle=m.battle;mpApply();if(mp.battle&&mp.pendingHits.length){for(const hit of mp.pendingHits.splice(0))if(hit.floor===mp.floor)mpSend(hit);}const ids=new Set();for(const p of m.players){if(p.id===mp.id)continue;ids.add(p.id);let peer=mp.peers.get(p.id);
      if(!peer){const mesh=new THREE.Mesh(new THREE.CapsuleGeometry(.42,1.1,4,8),new THREE.MeshStandardMaterial({color:0x39d9c0,emissive:0x12665c}));scene.add(mesh);peer={mesh,x:p.x,z:p.y};mesh.position.set(p.x,1,p.y);mp.peers.set(p.id,peer)}
      peer.x=p.x;peer.z=p.y;
     }for(const id of mp.peers.keys())if(!ids.has(id))mpRemove(id);
@@ -3964,7 +3970,8 @@ function frame(){
   ws.onerror=()=>{if(mp.socket===ws)mpStatus('Connection failed. Try again.')};
  }
  $('mpCreate').onclick=()=>mpConnect('create');$('mpJoin').onclick=()=>mpConnect('join');$('mpLeave').onclick=()=>{mp.retry=false;if(mp.socket)mp.socket.close();mp.socket=null;mpReset();mpStatus('Offline')};
- function mpTick(){const now=performance.now();if(mp.code&&mp.socket?.readyState===WebSocket.OPEN&&now-mp.last>=100){mp.last=now;mpSend({type:'move',x:hero.position.x,y:hero.position.z});if(running&&mp.host===mp.id){if(!mp.battle&&enemies.length){enemies.forEach((e,i)=>e.mpId=i);mpSend({type:'battleInit',enemies:enemies.map(e=>({hp:e.hp,x:e.obj.position.x,z:e.obj.position.z}))});}else if(mp.battle&&!mp.cleared){mpSend({type:'battlePositions',enemies:enemies.map(e=>({id:e.mpId,x:e.obj.position.x,z:e.obj.position.z}))});}}}
+ function mpInitBattle(){if(!running||!mp.code||mp.battle||!enemies.length)return;enemies.forEach((e,i)=>e.mpId=i);mpSend({type:'battleInit',floor:mp.floor,enemies:enemies.map(e=>({hp:e.hp,x:e.obj.position.x,z:e.obj.position.z}))});}
+ function mpTick(){const now=performance.now();if(mp.code&&mp.socket?.readyState===WebSocket.OPEN&&now-mp.last>=100){mp.last=now;mpSend({type:'move',x:hero.position.x,y:hero.position.z});if(running&&!mp.battle)mpInitBattle();if(running&&mp.host===mp.id){if(mp.battle&&!mp.cleared){mpSend({type:'battlePositions',enemies:enemies.map(e=>({id:e.mpId,x:e.obj.position.x,z:e.obj.position.z}))});}}}
  for(const p of mp.peers.values()){p.mesh.visible=running;p.mesh.position.lerp(new THREE.Vector3(p.x,1,p.z),.25)}}
 
 
