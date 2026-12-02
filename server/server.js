@@ -2,14 +2,21 @@ const http = require('node:http');
 const crypto = require('node:crypto');
 const { WebSocketServer, WebSocket } = require('ws');
 const rooms = new Map();
-const server = http.createServer((req,res)=>{
-  res.writeHead(req.url === '/health' ? 200 : 404, {'Content-Type':'application/json'});
-  res.end(JSON.stringify(req.url === '/health' ? {ok:true,rooms:rooms.size} : {error:'Not found'}));
+const fs=require('node:fs');const boardPath=process.env.LEADERBOARD_FILE||'/tmp/shadow-leaderboard.json';let board=new Map();try{board=new Map(JSON.parse(fs.readFileSync(boardPath,'utf8')))}catch{}
+function rankings(){return [...board.values()].sort((a,b)=>b.floor-a.floor||a.name.localeCompare(b.name));}
+function record(name,floor){name=String(name||'').trim().slice(0,20);if(!name||!Number.isInteger(floor)||floor<1||floor>100000)return;const key=name.toLowerCase(),old=board.get(key);if(!old&&board.size>=10000)return;if(old&&old.floor>=floor)return;board.set(key,{name,floor});try{fs.writeFileSync(boardPath+'.tmp',JSON.stringify([...board]));fs.renameSync(boardPath+'.tmp',boardPath)}catch(e){console.warn('Leaderboard save failed',e.message)}}
+const server=http.createServer((req,res)=>{
+ const path=req.url.split('?')[0];res.setHeader('Access-Control-Allow-Origin','*');res.setHeader('Access-Control-Allow-Methods','GET, POST, OPTIONS');res.setHeader('Access-Control-Allow-Headers','Content-Type');res.setHeader('Content-Type','application/json');res.setHeader('Cache-Control','no-store');
+ if(req.method==='OPTIONS'){res.writeHead(204);return res.end();}
+ if(path==='/health'){return res.end(JSON.stringify({ok:true,rooms:rooms.size}));}
+ if(path==='/leaderboard'&&req.method==='GET')return res.end(JSON.stringify({entries:rankings()}));
+ if(path==='/leaderboard'&&req.method==='POST'){let body='';req.on('data',c=>{body+=c;if(body.length>8192)req.destroy()});req.on('end',()=>{try{const m=JSON.parse(body);record(m.name,m.floor);res.end(JSON.stringify({entries:rankings()}));}catch{res.writeHead(400);res.end('{}');}});return;}
+ res.writeHead(404);res.end(JSON.stringify({error:'Not found'}));
 });
 const wss = new WebSocketServer({server,maxPayload:16384});
 const send = (s,m)=>{if(s.readyState===WebSocket.OPEN)s.send(JSON.stringify(m));};
 const snapshot = r=>{for(const s of r.members)send(s,{type:'room',code:r.code,battle:r.battle||null,chest:r.chest||null,floor:r.floor||1,rewards:r.rewards||0,host:r.battleHost&&[...r.members].some(p=>p.id===r.battleHost)?r.battleHost:[...r.members][0]?.id,players:[...r.members].map(p=>({id:p.id,name:p.name,x:p.x,y:p.y,yaw:p.yaw||0,character:p.character||'reaper',weapon:p.weapon||'sword',active:!!p.active,attack:p.attack||0,attackKind:p.attackKind||'normal'}))});};
-function nextFloor(r){r.floor++;r.battle=null;r.battleHost=null;r.chest=null;r.ready=new Set();snapshot(r);}
+function nextFloor(r){r.floor++;for(const p of r.members)if(p.active)record(p.name,r.floor);r.battle=null;r.battleHost=null;r.chest=null;r.ready=new Set();snapshot(r);}
 function partyReady(r,s){r.ready??=new Set();r.ready.add(s.id);const active=[...r.members].filter(p=>p.active);if(active.length&&active.every(p=>r.ready.has(p.id))&&!r.advancing){r.advancing=true;setTimeout(()=>{r.advancing=false;nextFloor(r);},3200).unref();}}
 function leave(s){const r=s.room;if(!r)return;s.room=null;r.members.delete(s);if(!r.members.size){setTimeout(()=>{if(!r.members.size&&rooms.get(r.code)===r)rooms.delete(r.code);},180000).unref();}else snapshot(r);}
 wss.on('connection',s=>{
@@ -29,7 +36,7 @@ wss.on('connection',s=>{
  if(token){for(const p of [...r.members])if(p!==s&&p.token===token){r.members.delete(p);p.room=null;p.close(4001,'Replaced by reconnect');}}
  if(r.members.size>=4&&!r.members.has(s))return send(s,{type:'error',message:'Room is full (4 players)'});}
       if(s.room===r)return snapshot(r);
-      leave(s);rooms.set(r.code,r);s.room=r;s.token=typeof m.token==='string'&&/^[a-f0-9-]{36}$/i.test(m.token)?m.token:null;s.name=String(m.name||'Adventurer').slice(0,24);s.x=0;s.y=0;r.members.add(s);send(s,{type:'joined',id:s.id,code:r.code});snapshot(r);
+      leave(s);rooms.set(r.code,r);s.room=r;s.token=typeof m.token==='string'&&/^[a-f0-9-]{36}$/i.test(m.token)?m.token:null;s.name=String(m.name||'Adventurer').slice(0,24);s.x=0;s.y=0;r.members.add(s);record(s.name,1);send(s,{type:'joined',id:s.id,code:r.code});snapshot(r);
     }else if(m.type==='leave'){leave(s);}
     else if(m.type==='battleInit'&&s.room&&m.floor===s.room.floor&&!s.room.battle&&Array.isArray(m.enemies)&&m.enemies.length<=128){
  const es=m.enemies;if(!es.length||!es.every(e=>e&&Number.isFinite(e.hp)&&e.hp>0&&e.hp<=10000000&&Number.isFinite(e.x)&&Number.isFinite(e.z)))return;
