@@ -99,7 +99,7 @@ let globalLeaderboard=[];
  function drawLeaderboard(){
  const host=$('leaderboardRows');if(!host)return;
  host.replaceChildren();
- const merged=new Map();for(const e of [...leaderboardEntries(),...globalLeaderboard]){const k=e.name.toLowerCase();if(!merged.has(k)||merged.get(k).floor<e.floor)merged.set(k,e);}const entries=[...merged.values()].sort((a,b)=>b.floor-a.floor||a.name.localeCompare(b.name));
+ const merged=new Map();for(const e of [...leaderboardEntries(),...globalLeaderboard]){const k=e.name.trim().toLowerCase();if(k==='adventurer')continue;if(!merged.has(k)||merged.get(k).floor<e.floor)merged.set(k,e);}const entries=[...merged.values()].sort((a,b)=>b.floor-a.floor||a.name.localeCompare(b.name));
  if(!entries.length){const empty=document.createElement('p');empty.textContent='No records yet. Enter the dungeon to claim the first spot!';host.append(empty);return}
  for(const [i,entry] of entries.entries()){
   const row=document.createElement('div');row.className='leaderboard-row';
@@ -109,7 +109,7 @@ let globalLeaderboard=[];
  }
 }
 function recordLeaderboardFloor(floor){
- const name=leaderboardPlayerName(),entries=leaderboardEntries();
+ const name=leaderboardPlayerName(),entries=leaderboardEntries().filter(e=>e.name.trim().toLowerCase()!=='adventurer');if(name.toLowerCase()==='adventurer'){try{localStorage.setItem(leaderboardKey,JSON.stringify(entries))}catch{}drawLeaderboard();return;}
  const existing=entries.find(e=>e.name.toLowerCase()===name.toLowerCase());
  if(existing)existing.floor=Math.max(existing.floor,floor);
  else entries.push({name,floor});
