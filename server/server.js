@@ -18,7 +18,7 @@ const wss = new WebSocketServer({server,maxPayload:16384});
 const send = (s,m)=>{if(s.readyState===WebSocket.OPEN)s.send(JSON.stringify(m));};
 const livingHost=r=>r.battleHost&&[...r.members].some(p=>p.id===r.battleHost)?r.battleHost:[...r.members][0]?.id;
 const mandatoryFloor=f=>f%14===0||f%15===0||f%50===0;
-const mysteryEligible=f=>f>1&&!mandatoryFloor(f);
+const mysteryEligible=f=>f>1&&f%5===0&&!mandatoryFloor(f);
 function mysteryTarget(f,delta){const target=Math.max(1,f+delta);if(delta>0)for(let n=f+1;n<=target;n++)if(mandatoryFloor(n))return n;return target;}
 const snapshot = r=>{for(const s of r.members)send(s,{type:'room',code:r.code,battle:r.battle||null,chest:r.chest||null,mystery:!!r.mystery,floor:r.floor||1,rewards:r.rewards||0,host:livingHost(r),players:[...r.members].map(p=>({id:p.id,name:p.name,x:p.x,y:p.y,yaw:p.yaw||0,character:p.character||'reaper',weapon:p.weapon||'sword',active:!!p.active,dead:!!p.dead,attack:p.attack||0,attackKind:p.attackKind||'normal'}))});};
 function nextFloor(r,target=r.floor+1){r.floor=target;r.mystery=null;if(r.floor%15===0)for(const p of r.members)p.dead=false;for(const p of r.members)if(p.active)record(p.name,r.floor);r.battle=null;r.battleHost=null;r.chest=null;r.ready=new Set();snapshot(r);}
