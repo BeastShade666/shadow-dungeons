@@ -3984,8 +3984,9 @@ function frame(){
 }
 
 function mpAvatar(p){
+ if(p.character==='spacemarine')requestSpaceMarineModel();if(p.character==='reaper2')requestReaperV2Model();
  const root=new THREE.Group(),body=new THREE.Group();root.add(body);
- const source=({werewolf:wolfVisual,kitsune:kitsuneVisual,bellshade:bellVisual,spacemarine:spaceMarineVisual,reaper:reaperVisual,reaper2:reaperV2State==='ready'?reaperV2Visual:reaperVisual})[p.character]||reaperVisual;
+ const source=({werewolf:wolfVisual,kitsune:kitsuneVisual,bellshade:bellVisual,spacemarine:spaceMarineState==='ready'?spaceMarineVisual:reaperVisual,reaper:reaperVisual,reaper2:reaperV2State==='ready'?reaperV2Visual:reaperVisual})[p.character]||reaperVisual;
  const copy=cloneSkinnedModel?cloneSkinnedModel(source):source.clone(true);
  const excluded=[];function strip(a,b){if(a===weaponGroup||a===bellStaff||a===scytheRig){excluded.push(b);return;}a.children.forEach((child,i)=>{if(b.children[i])strip(child,b.children[i]);});}strip(source,copy);for(const node of excluded)node.removeFromParent();
  copy.visible=true;body.add(copy);
