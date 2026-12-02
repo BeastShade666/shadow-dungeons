@@ -17,7 +17,7 @@ wss.on('connection',s=>{
   s.on('error',()=>leave(s));
   s.on('close',()=>leave(s));
   s.on('message',raw=>{
-    const now=Date.now();if(now-windowStart>=1000){windowStart=now;count=0;}if(++count>40){s.close(1008,'Rate limit');return;}
+    const now=Date.now();if(now-windowStart>=1000){windowStart=now;count=0;}if(++count>160){s.close(1008,'Rate limit');return;}
     let m;try{m=JSON.parse(raw.toString());}catch{return;}if(!m||typeof m!=='object')return;
     if(m.type==='create'||m.type==='join'){
       let r;
@@ -29,10 +29,10 @@ wss.on('connection',s=>{
       if(s.room===r)return snapshot(r);
       leave(s);rooms.set(r.code,r);s.room=r;s.token=typeof m.token==='string'&&/^[a-f0-9-]{36}$/i.test(m.token)?m.token:null;s.name=String(m.name||'Adventurer').slice(0,24);s.x=0;s.y=0;r.members.add(s);send(s,{type:'joined',id:s.id,code:r.code});snapshot(r);
     }else if(m.type==='leave'){leave(s);}
-    else if(m.type==='battleInit'&&s.room&&[...s.room.members][0]===s&&!s.room.battle&&Array.isArray(m.enemies)&&m.enemies.length<=10){
- const es=m.enemies;if(!es.length||!es.every(e=>e&&Number.isFinite(e.hp)&&e.hp>0&&e.hp<=100000&&Number.isFinite(e.x)&&Number.isFinite(e.z)))return;
+    else if(m.type==='battleInit'&&s.room&&[...s.room.members][0]===s&&!s.room.battle&&Array.isArray(m.enemies)&&m.enemies.length<=128){
+ const es=m.enemies;if(!es.length||!es.every(e=>e&&Number.isFinite(e.hp)&&e.hp>0&&e.hp<=10000000&&Number.isFinite(e.x)&&Number.isFinite(e.z)))return;
  s.room.battle={floor:s.room.floor,enemies:es.map((e,i)=>({id:i,hp:e.hp,x:e.x,z:e.z})),cleared:false};snapshot(s.room);
- }else if(m.type==='battlePositions'&&s.room?.battle&&[...s.room.members][0]===s&&Array.isArray(m.enemies)&&m.enemies.length<=10){
+ }else if(m.type==='battlePositions'&&s.room?.battle&&[...s.room.members][0]===s&&Array.isArray(m.enemies)&&m.enemies.length<=128){
  for(const p of m.enemies){if(!p||!Number.isInteger(p.id)||!Number.isFinite(p.x)||!Number.isFinite(p.z))continue;const e=s.room.battle.enemies[p.id];if(e&&e.hp>0){e.x=Math.max(-1000,Math.min(1000,p.x));e.z=Math.max(-1000,Math.min(1000,p.z));}}
  }else if(m.type==='hit'&&s.room?.battle&&m.floor===s.room.floor&&Number.isInteger(m.id)&&Number.isFinite(m.damage)&&m.damage>0){
  const b=s.room.battle,e=b.enemies[m.id];if(e&&e.hp>0){e.hp=Math.max(0,e.hp-Math.min(100,m.damage));b.cleared=b.enemies.every(e=>e.hp<=0);if(b.cleared){const r=s.room;r.rewards+=r.floor%3===0?30:5*b.enemies.length;setTimeout(()=>{if(r.battle===b){r.floor++;if(r.floor%15===0)r.floor++;r.battle=null;snapshot(r);}},3000).unref();}snapshot(s.room);}
