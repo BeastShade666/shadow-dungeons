@@ -2666,7 +2666,7 @@ function attack(){
   const delta=new THREE.Vector3().subVectors(e.obj.position,hero.position);delta.y=0;
   return {e,delta,dist:delta.length()};
  }).filter(t=>t.dist<=effectiveRange&&t.dist>.01&&heroCanHit(t.e)).sort((a,b)=>a.dist-b.dist);
- lastAttack=performance.now();mp.attack++;mp.attackKind='normal';
+ lastAttack=performance.now();mpAttack('normal');
  const chosen=candidates[0];
  const ranged=data.weapon==='bow'||data.weapon==='staff';
  if(!chosen&&!ranged&&data.weapon!=='axe'){swing={elapsed:0,duration:.22,hit:true,damage:0,range:0,arc:0};return;}
@@ -3380,7 +3380,7 @@ function updateFrontScythePose(){
 
 function characterAttack(){
  if(!running||paused||characterSwing||performance.now()-lastCharacterAttack<8000)return;
- lastCharacterAttack=performance.now();mp.attack++;mp.attackKind='character';
+ lastCharacterAttack=performance.now();mpAttack('character');
  const wolf=data.character==='werewolf',kitsune=data.character==='kitsune',bell=data.character==='bellshade',marine=data.character==='spacemarine';
  const nearest=enemies.filter(heroCanHit).map(e=>({e,d:Math.hypot(e.obj.position.x-hero.position.x,e.obj.position.z-hero.position.z)})).sort((a,b)=>a.d-b.d)[0];
  if(nearest&&nearest.d<5){
@@ -3606,7 +3606,7 @@ function animateHeroBody(dt,t){
 const specialEffects=[];
 function specialAttack(){
  if(!running||paused||isReaperScytheActive()||performance.now()-lastSpecial<6500)return;
- lastSpecial=performance.now();mp.attack++;mp.attackKind='special';
+ lastSpecial=performance.now();mpAttack('special');
  const type=data.weapon,w=weapons[type]||weapons.sword;
  const nearby=enemies.filter(heroCanHit).map(e=>({e,dist:Math.hypot(e.obj.position.x-hero.position.x,e.obj.position.z-hero.position.z)})).sort((a,b)=>a.dist-b.dist);
  const nearest=nearby[0];
@@ -3938,7 +3938,9 @@ function frame(){
  // Multiplayer movement alpha: local combat is not shared.
  const mpToken=crypto.randomUUID();
  const mp={attack:0,attackKind:'normal',pendingHits:[],socket:null,id:null,code:null,peers:new Map(),last:0,battle:null,host:null,initialized:false,cleared:false,floor:1,rewards:null};
- const mpVisuals=[];
+ const mpVisuals=[],mpAttackEvents=new Map();
+ function mpAttack(kind){mp.attack++;mp.attackKind=kind;if(mp.code)mpSend({type:'attackEvent',seq:mp.attack,kind});}
+ function mpApplyAttack(p,event){if(!p||!event||p.playedSeq===event.seq)return;p.playedSeq=event.seq;p.attack=event.seq;p.attackAt=event.at;p.attackKind=event.kind;}
  function mpVisual(kind,pos,yaw,extra){if(mp.code)mpSend({type:'visual',kind,floor:mp.floor,x:pos.x,y:pos.y,z:pos.z,yaw,...extra});}
  function mpReceiveVisual(m){if(!running||m.floor!==mp.floor)return; if(mpVisuals.length>=80)return;const obj=m.kind==='projectile'?mpProjectileModel(m.weapon):new THREE.Mesh(new THREE.TorusGeometry(m.radius,.11,8,48),new THREE.MeshBasicMaterial({color:m.color,transparent:true,opacity:.9,depthWrite:false,blending:THREE.AdditiveBlending}));obj.position.set(m.x,m.kind==='projectile'?m.y:.16,m.z);if(m.kind==='projectile'){obj.rotation.y=m.yaw;playerProjectileFlash(obj.position,m.weapon);}else obj.rotation.x=Math.PI/2;scene.add(obj);mpVisuals.push({obj,m,start:performance.now()});}
  function mpDisposeVisual(v){scene.remove(v.obj);v.obj.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.dispose();}});}
@@ -4003,7 +4005,7 @@ function mpAvatar(p){
   const fx=new THREE.Mesh(new THREE.TorusGeometry(1.5,.06,6,32),new THREE.MeshBasicMaterial({color:0x79dcff,transparent:true,opacity:.8}));fx.rotation.x=-Math.PI/2;fx.position.y=.25;fx.visible=false;fx.userData.mpOwned=true;root.add(fx);
  scene.add(root);root.position.set(p.x,0,p.y);return {mesh:root,body,arm,fx,signature,remoteTail,remoteTailAxe,remoteDaggers,x:p.x,z:p.y,yaw:p.yaw||0,character:p.character,weapon:p.weapon,modelReady:p.character==='reaper2'?reaperV2State:p.character==='spacemarine'?spaceMarineState:'ready',attack:p.attack||0,attackAt:0,active:p.active};
  }
- function mpReset(){for(const v of mpVisuals.splice(0))mpDisposeVisual(v);mp.pendingHits=[];mp.id=null;mp.code=null;mp.battle=null;mp.host=null;mp.initialized=false;mp.cleared=false;mp.floor=1;mp.rewards=null;for(const id of mp.peers.keys())mpRemove(id);mpHud.style.display='none'}
+ function mpReset(){mpAttackEvents.clear();for(const v of mpVisuals.splice(0))mpDisposeVisual(v);mp.pendingHits=[];mp.id=null;mp.code=null;mp.battle=null;mp.host=null;mp.initialized=false;mp.cleared=false;mp.floor=1;mp.rewards=null;for(const id of mp.peers.keys())mpRemove(id);mpHud.style.display='none'}
  function mpConnect(type){
  mp.retry=false;
   const name=leaderboardPlayerName()||'Adventurer',code=$('mpCode').value.trim().toUpperCase();
@@ -4012,13 +4014,13 @@ function mpAvatar(p){
   const ws=new WebSocket('wss://shadow-dungeons-online.onrender.com');mp.socket=ws;
   ws.onopen=()=>ws.send(JSON.stringify({type,name,code,token:mpToken}));
   ws.onmessage=e=>{if(mp.socket!==ws)return;let m;try{m=JSON.parse(e.data)}catch{return}
-   if(m.type==='visual'){mpReceiveVisual(m);return;}if(m.type==='enemyDamage'){return;}
+   if(m.type==='attackEvent'){const event={seq:m.seq,kind:m.kind,at:performance.now()};mpAttackEvents.set(m.id,event);mpApplyAttack(mp.peers.get(m.id),event);return;}if(m.type==='visual'){mpReceiveVisual(m);return;}if(m.type==='enemyDamage'){return;}
    if(m.type==='error'){mp.retry=false;mpStatus(m.message);return}
    if(m.type==='joined'){mp.id=m.id;mp.code=m.code;$('mpCode').value=m.code;mpStatus('Room '+m.code+' — press Start Dungeon when ready.');return}
    if(m.type==='room'&&m.code===mp.code&&Array.isArray(m.players)){
     mp.host=m.host||m.players[0]?.id;const nextFloor=m.floor||1;if(nextFloor!==mp.floor){mp.floor=nextFloor;mp.initialized=false;mp.cleared=false;if(running){level=nextFloor-1;advanceDungeonFloor();}}if(Number.isFinite(m.rewards)){if(mp.rewards!==null&&running&&m.rewards>mp.rewards){data.gold+=m.rewards-mp.rewards;persist();drawWeapons();drawSkills();drawAuras();}mp.rewards=m.rewards;}mp.battle=m.battle;mpApply();if(mp.battle&&mp.pendingHits.length){for(const hit of mp.pendingHits.splice(0))if(hit.floor===mp.floor)mpSend(hit);}const ids=new Set();for(const p of m.players){if(p.id===mp.id)continue;ids.add(p.id);let peer=mp.peers.get(p.id);
      if(!peer||peer.character!==p.character||peer.weapon!==p.weapon||peer.modelReady!==(p.character==='reaper2'?reaperV2State:p.character==='spacemarine'?spaceMarineState:'ready')){if(peer)mpRemove(p.id);peer=mpAvatar(p);mp.peers.set(p.id,peer);}
-     if(peer.attack!==p.attack){peer.attack=p.attack;peer.attackAt=performance.now();peer.attackKind=p.attackKind;}
+     const event=mpAttackEvents.get(p.id);if(event&&performance.now()-event.at<1100)mpApplyAttack(peer,event);else if(peer.attack!==p.attack){mpApplyAttack(peer,{seq:p.attack,kind:p.attackKind,at:performance.now()});}
      peer.yaw=p.yaw||0;peer.active=p.active;
      peer.x=p.x;peer.z=p.y;
     }for(const id of mp.peers.keys())if(!ids.has(id))mpRemove(id);
