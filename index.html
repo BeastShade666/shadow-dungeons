@@ -2254,7 +2254,7 @@ function updateWilloSanctuary(dt){
  w.sparkle.position.y=3.75+Math.sin(performance.now()*.002)*.12;
  if(w.healed){
   w.finishTimer-=dt;
-  if(w.finishTimer<=0){clearWilloSanctuary();advanceDungeonFloor()}
+  if(mp.code){if(Math.hypot(hero.position.x,hero.position.z)<2.9&&performance.now()-(w.lastReady||0)>500){w.lastReady=performance.now();mpSend({type:'sanctuaryReady',floor:mp.floor});}return;}if(w.finishTimer<=0){clearWilloSanctuary();advanceDungeonFloor()}
   return;
  }
  if(Math.hypot(hero.position.x,hero.position.z)<2.9){
@@ -2286,6 +2286,7 @@ function updateBossLoot(dt){
  const d=Math.hypot(hero.position.x-bossLoot.group.position.x,hero.position.z-bossLoot.group.position.z);
  // Give the player a moment to see the reward before proximity collection.
  if(bossLoot.age<1.5||d>1.65)return;
+ if(mp.code){if(performance.now()-(bossLoot.lastClaim||0)>500){bossLoot.lastClaim=performance.now();mpSend({type:'claimChest',floor:mp.floor});}return;}
  const bonus=isOverlordFloor()?300*Math.floor(level/50):20+Math.floor(bossLoot.floor/3)*10;
  data.gold+=bonus;
  persist();drawWeapons();drawSkills();drawAuras();
@@ -2582,6 +2583,13 @@ function heroCanHit(e){
 }
 function damageEnemy(e,amount,soundType=data.weapon){
  if(!enemies.includes(e)||!heroCanHit(e))return;
+ if(mp.code){
+ const id=Number.isInteger(e.mpId)?e.mpId:enemies.indexOf(e);
+ const hit={type:'hit',id,floor:mp.floor,damage:amount*attackPower()};
+ if(!mp.battle){mpInitBattle();mp.pendingHits.push(hit);if(mp.pendingHits.length>32)mp.pendingHits.shift();}
+ else mpSend(hit);
+ weaponSound(soundType);e.hitFlash=.16;return;
+ }
  weaponSound(soundType);
  if(!enemies.includes(e))return;
  if(e.kind==='boss'&&e.dodgeTime>0)return;
@@ -2623,14 +2631,18 @@ function playerProjectileFlash(position,type,impact=false){
  ring.position.copy(position);scene.add(ring);
  specialEffects.push({ring,age:0,duration:impact?.26:.20});
 }
-function launchPlayerProjectile(type,target=null,yaw=hero.rotation.y,damage=1,special=false,offset=0){
- const bow=type==='bow',speed=special?20:bow?17:12,range=special?13:(weapons[type]||weapons.staff).range;
+function mpProjectileModel(type){const bow=type==='bow';
  const obj=bow?new THREE.Group():mesh(new THREE.SphereGeometry(.19,10,8),0x8dfff4);
  if(bow){
   const shaft=mesh(new THREE.CylinderGeometry(.045,.045,.78,6),0xd6b481);shaft.material.emissive.setHex(0x59401c);shaft.rotation.x=Math.PI/2;obj.add(shaft);
   const tip=mesh(new THREE.ConeGeometry(.11,.25,6),0xdce9f2);tip.rotation.x=Math.PI/2;tip.position.z=.48;obj.add(tip);
   const fletch=mesh(new THREE.BoxGeometry(.22,.12,.15),0x8a55d2);fletch.position.z=-.32;obj.add(fletch);
  }else{obj.material.emissive.setHex(0x62e6ff);obj.material.emissiveIntensity=1.2;}
+
+return obj;}
+function launchPlayerProjectile(type,target=null,yaw=hero.rotation.y,damage=1,special=false,offset=0){
+ const bow=type==='bow',speed=special?20:bow?17:12,range=special?13:(weapons[type]||weapons.staff).range;
+ const obj=mpProjectileModel(type);
  const dir=new THREE.Vector3(Math.sin(yaw),0,Math.cos(yaw));
  obj.position.copy(hero.position);obj.position.y=1.45;
  obj.position.x+=Math.cos(yaw)*offset;obj.position.z-=Math.sin(yaw)*offset;
@@ -2638,7 +2650,7 @@ function launchPlayerProjectile(type,target=null,yaw=hero.rotation.y,damage=1,sp
  const muzzle=obj.position.clone().addScaledVector(dir,.48);
  if(combatLineClear(hero.position.x,hero.position.z,muzzle.x,muzzle.z,.03))obj.position.copy(muzzle);
  obj.rotation.y=yaw;scene.add(obj);playerProjectileFlash(obj.position,type);
- projectiles.push({obj,target,dir,damage,speed,life:range/speed,soundType:type});
+ projectiles.push({obj,target,dir,damage,speed,life:range/speed,soundType:type});mpVisual('projectile',obj.position,yaw,{weapon:type,speed,life:range/speed});
 }
 function removePlayerProjectile(p){
  scene.remove(p.obj);
@@ -2658,7 +2670,7 @@ function attack(){
   const delta=new THREE.Vector3().subVectors(e.obj.position,hero.position);delta.y=0;
   return {e,delta,dist:delta.length()};
  }).filter(t=>t.dist<=effectiveRange&&t.dist>.01&&heroCanHit(t.e)).sort((a,b)=>a.dist-b.dist);
- lastAttack=performance.now();
+ lastAttack=performance.now();mpAttack('normal');
  const chosen=candidates[0];
  const ranged=data.weapon==='bow'||data.weapon==='staff';
  if(!chosen&&!ranged&&data.weapon!=='axe'){swing={elapsed:0,duration:.22,hit:true,damage:0,range:0,arc:0};return;}
@@ -3372,7 +3384,7 @@ function updateFrontScythePose(){
 
 function characterAttack(){
  if(!running||paused||characterSwing||performance.now()-lastCharacterAttack<8000)return;
- lastCharacterAttack=performance.now();
+ lastCharacterAttack=performance.now();mpAttack('character');
  const wolf=data.character==='werewolf',kitsune=data.character==='kitsune',bell=data.character==='bellshade',marine=data.character==='spacemarine';
  const nearest=enemies.filter(heroCanHit).map(e=>({e,d:Math.hypot(e.obj.position.x-hero.position.x,e.obj.position.z-hero.position.z)})).sort((a,b)=>a.d-b.d)[0];
  if(nearest&&nearest.d<5){
@@ -3383,7 +3395,7 @@ function characterAttack(){
  characterSwing={elapsed:0,duration:marine?.65:bell?.9:kitsune?.78:wolf?.85:.85,wolf,kitsune,bell,marine,hit:false,hits:0,hitEnemies:new Set(),aimYaw:hero.rotation.y};
  if(isReaperScytheActive()){scytheRig.visible=true;scytheTrail.visible=false;}
  if(kitsune){kitsuneDaggerActive=true;kitsuneDaggerSlash=1;kitsuneDaggersVisible()}
- weaponSound(bell?'staff':wolf?'axe':'sword',true);
+ weaponSound(bell?'staff':wolf?'axe':'sword',true);mpVisual('ability',hero.position,hero.rotation.y,{radius:wolf?3.2:2.5,color:bell?0x8affb5:kitsune?0xffb6ef:0x79dcff,life:.85});
 }
 function updateCharacterSwing(dt){
  if(!characterSwing)return;
@@ -3598,7 +3610,7 @@ function animateHeroBody(dt,t){
 const specialEffects=[];
 function specialAttack(){
  if(!running||paused||isReaperScytheActive()||performance.now()-lastSpecial<6500)return;
- lastSpecial=performance.now();
+ lastSpecial=performance.now();mpAttack('special');
  const type=data.weapon,w=weapons[type]||weapons.sword;
  const nearby=enemies.filter(heroCanHit).map(e=>({e,dist:Math.hypot(e.obj.position.x-hero.position.x,e.obj.position.z-hero.position.z)})).sort((a,b)=>a.dist-b.dist);
  const nearest=nearby[0];
@@ -3609,7 +3621,7 @@ function specialAttack(){
  const effect=(radius,color,duration=.5)=>{
   const ring=new THREE.Mesh(new THREE.TorusGeometry(radius,.11,8,48),new THREE.MeshBasicMaterial({color,transparent:true,opacity:.9,blending:THREE.AdditiveBlending,depthWrite:false}));
   ring.rotation.x=Math.PI/2;ring.position.copy(hero.position);ring.position.y=.16;scene.add(ring);
-  specialEffects.push({ring,age:0,duration});
+  specialEffects.push({ring,age:0,duration});mpVisual('ring',ring.position,hero.rotation.y,{radius,color,life:duration});
  };
  if(type==='sword'){
   // Full-circle spinning slash.
@@ -3738,7 +3750,7 @@ $('start').onclick=()=>{
   if(spaceMarineState==='error')requestSpaceMarineModel();
   return;
  }
- if(!running){setPaused(false);clearBossLoot();clearBellVines();bellStaff.rotation.set(0,0,0);data.playerName=leaderboardPlayerName();persist();recordLeaderboardFloor(level);lastAttack=0;lastSpecial=-100000;lastCharacterAttack=-100000;swing=null;weaponGroup.rotation.set(0,0,0);clearPlayerProjectiles();for(const b of bossBolts)scene.remove(b.obj);bossBolts.length=0;if(hp<=0){hp=maxHealth();level=1;spawn()}else if(!enemies.length)spawn();placeHeroForFloor();running=true;document.activeElement?.blur();document.body.classList.remove('menu-open');$('panel').style.display='none';window.scrollTo(0,0);$('controls').style.display='flex';syncGameViewport();scheduleGameViewport();fullscreenAttempted=false;updateFullscreenUI();tryLandscapeFullscreen();refresh()}};
+ if(!running){if(mp.code){level=mp.floor;hp=maxHealth();spawn();mp.initialized=false;}setPaused(false);clearBossLoot();clearBellVines();bellStaff.rotation.set(0,0,0);data.playerName=leaderboardPlayerName();persist();recordLeaderboardFloor(level);lastAttack=0;lastSpecial=-100000;lastCharacterAttack=-100000;swing=null;weaponGroup.rotation.set(0,0,0);clearPlayerProjectiles();for(const b of bossBolts)scene.remove(b.obj);bossBolts.length=0;if(hp<=0){hp=maxHealth();level=1;spawn()}else if(!enemies.length)spawn();placeHeroForFloor();running=true;document.activeElement?.blur();document.body.classList.remove('menu-open');$('panel').style.display='none';window.scrollTo(0,0);$('controls').style.display='flex';syncGameViewport();scheduleGameViewport();fullscreenAttempted=false;updateFullscreenUI();tryLandscapeFullscreen();refresh()}};
 data.character=['werewolf','reaper','reaper2','kitsune','bellshade','spacemarine'].includes(data.character)?data.character:'reaper';
 if(data.weapon==='daggers')data.weapon='sword';
 $('characterSelect').value=data.character;
@@ -3785,6 +3797,7 @@ function dash(){
 }
 let axeInspectionStarted=false;
 function monsterInstantAttack(e,dist){
+ if(mp.code&&mp.host===mp.id&&Number.isInteger(e.mpId))mpSend({type:'enemyAttack',floor:mp.floor,id:e.mpId});
  e.attackTime=.35;
  e.attackCount=(e.attackCount||0)+1;
      if(e.kind==='slime'){if(dist<2)hurtHero(Math.ceil(9*e.damageScale))}
@@ -3799,6 +3812,7 @@ function monsterInstantAttack(e,dist){
 }
 function frame(){
  requestAnimationFrame(frame);
+ mpTick();
  if(webglUnavailable)return;
  const dt=Math.min(clock.getDelta(),.05);
  if(axeInspection&&!axeInspectionStarted){
@@ -3841,6 +3855,12 @@ function frame(){
    bodyMoveTarget=1;
   }
   for(const e of enemies){
+   if(mp.code&&mp.battle&&mp.host&&mp.host!==mp.id){
+    e.cooldown-=dt;
+    const distance=Math.hypot(hero.position.x-e.obj.position.x,hero.position.z-e.obj.position.z);
+    if(distance<2.4&&e.cooldown<=0){e.cooldown=1.4;hurtHero(Math.ceil(10*(e.damageScale||1)));}
+    continue;
+   }
    e.rootTime=Math.max(0,(e.rootTime||0)-dt);
    e.phase+=dt;e.cooldown-=dt;if(e.kind==='boss'){e.dodgeCooldown-=dt;e.dodgeTime=Math.max(0,e.dodgeTime-dt)}
    const dx=hero.position.x-e.obj.position.x,dz=hero.position.z-e.obj.position.z,dist=Math.hypot(dx,dz);
@@ -3918,6 +3938,126 @@ function frame(){
  }
  safeRender();
 }
+
+ // Multiplayer movement alpha: local combat is not shared.
+ const mpToken=crypto.randomUUID();
+ const mp={attack:0,attackKind:'normal',pendingHits:[],socket:null,id:null,code:null,peers:new Map(),last:0,battle:null,host:null,initialized:false,cleared:false,floor:1,rewards:null};
+ const mpVisuals=[],mpAttackEvents=new Map();
+ function mpAttack(kind){mp.attack++;mp.attackKind=kind;if(mp.code)mpSend({type:'attackEvent',seq:mp.attack,kind});}
+ function mpApplyAttack(p,event){if(!p||!event||p.playedSeq===event.seq)return;p.playedSeq=event.seq;p.attack=event.seq;p.attackAt=event.at;p.attackKind=event.kind;}
+ function mpVisual(kind,pos,yaw,extra){if(mp.code)mpSend({type:'visual',kind,floor:mp.floor,x:pos.x,y:pos.y,z:pos.z,yaw,...extra});}
+ function mpReceiveVisual(m){if(!running||m.floor!==mp.floor)return; if(mpVisuals.length>=80)return;const obj=m.kind==='projectile'?mpProjectileModel(m.weapon):new THREE.Mesh(new THREE.TorusGeometry(m.radius,.11,8,48),new THREE.MeshBasicMaterial({color:m.color,transparent:true,opacity:.9,depthWrite:false,blending:THREE.AdditiveBlending}));obj.position.set(m.x,m.kind==='projectile'?m.y:.16,m.z);if(m.kind==='projectile'){obj.rotation.y=m.yaw;playerProjectileFlash(obj.position,m.weapon);}else obj.rotation.x=Math.PI/2;scene.add(obj);mpVisuals.push({obj,m,start:performance.now()});}
+ function mpDisposeVisual(v){scene.remove(v.obj);v.obj.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.dispose();}});}
+ function mpSend(m){if(mp.socket?.readyState===WebSocket.OPEN)mp.socket.send(JSON.stringify(m))}
+ function mpApply(){if(!running||!mp.battle)return; if(!mp.initialized){enemies.forEach((e,i)=>e.mpId=i);mp.initialized=true;} for(const e of [...enemies]){const b=mp.battle.enemies[e.mpId];if(!b||b.hp<=0){removeEnemyHealthBar(e);scene.remove(e.obj);disposeTransientObject(e.obj);enemies.splice(enemies.indexOf(e),1);continue;}e.hp=b.hp;updateEnemyHealthBar(e);if(mp.host!==mp.id){e.obj.position.x=b.x;e.obj.position.z=b.z;}}if(mp.battle.cleared&&!mp.cleared){mp.cleared=true;mpStatus('Shared battle cleared! Next floor shortly.');}}
+ const mpPanel=document.createElement('section');
+ mpPanel.style.cssText='padding:12px;border:1px solid #7561a0;border-radius:10px;margin:8px 0;color:white;background:#211a30';
+ mpPanel.innerHTML='<strong>ONLINE PARTY — battle alpha</strong><p>Shared battles, automatic floor progression and party gold. Experimental co-op.</p><input id="mpName" maxlength="24" placeholder="Player name" aria-label="Player name"><input id="mpCode" maxlength="12" placeholder="Room code" aria-label="Room code"><button id="mpCreate">Create Room</button> <button id="mpJoin">Join Room</button> <button id="mpLeave">Leave Room</button> <button type="button" id="mpInvite" disabled>Share Room Invite</button><input id="mpInviteUrl" readonly hidden aria-label="Room invite link" style="width:100%;user-select:text"><p id="mpInviteFeedback" aria-live="polite"></p><p id="mpStatus" role="status">Offline</p>';
+ $('start').insertAdjacentElement('afterend',mpPanel);
+ $('mpName').value=leaderboardPlayerName();
+ $('leaderboardName').addEventListener('input',()=>{$('mpName').value=leaderboardPlayerName()});
+ $('mpName').readOnly=true;
+ const mpHud=document.createElement('div');mpHud.style.cssText='position:fixed;top:8px;right:8px;z-index:1000;background:#201a30e8;color:white;padding:8px;border-radius:8px;font:12px system-ui;display:none;max-width:45vw;pointer-events:none';document.body.appendChild(mpHud);
+ function mpStatus(t){$('mpInvite').disabled=!mp.code;if(!mp.code){$('mpInviteUrl').hidden=true;$('mpInviteUrl').value='';}$('mpStatus').textContent=t;mpHud.textContent=t;mpHud.style.display=mp.code?'block':'none'}
+ function mpRemove(id){const p=mp.peers.get(id);if(!p)return;scene.remove(p.mesh);p.mesh.traverse(o=>{if(o.userData.mpOwned){o.geometry?.dispose();o.material?.dispose();}});mp.peers.delete(id)}
+ function mpBuildWeapon(weaponGroup,type,character){
+ const part=(geo,color,x,y,z)=>{const m=mesh(geo,color);m.position.set(x,y,z);weaponGroup.add(m);return m};
+ if(type==='sword'){
+  part(new THREE.BoxGeometry(.13,1.05,.14),0xc9d7e7,0,.4,0);
+  part(new THREE.ConeGeometry(.13,.32,4),0xe5f3ff,0,1.08,0).rotation.y=Math.PI/4;
+  part(new THREE.BoxGeometry(.54,.12,.18),0xc49a43,0,-.17,0);
+  part(new THREE.CylinderGeometry(.065,.07,.42,8),0x553b36,0,-.42,0);
+ }else if(type==='axe'){
+  const shortShaft=character==='reaper2'?.24:0;
+  // Trim the exposed butt behind the fist; preserve the blade and forward shaft.
+  const buttTrim=character==='reaper2'?.22:0;
+  part(new THREE.CylinderGeometry(.034,.038,1.7-shortShaft-buttTrim,12),0x6b4930,0,.35-shortShaft*.5+buttTrim*.5,0);
+  part(new THREE.BoxGeometry(.76,.57,.17),0xaebcc7,.28,1.04-shortShaft,0);
+  // Beveled steel edge: narrow to a real cutting line on local +X.
+  const bevel=new THREE.BufferGeometry();
+  const v=[.52,-.33,-.10, .52,.33,-.10, .52,.33,.10, .52,-.33,.10, .78,-.33,0, .78,.33,0];
+  bevel.setAttribute('position',new THREE.Float32BufferAttribute(v,3));
+  bevel.setIndex([0,1,5,0,5,4,3,4,5,3,5,2,0,4,3,1,2,5,0,3,2,0,2,1]);
+  bevel.computeVertexNormals();
+  part(bevel,0xe0ebf2,0,1.04-shortShaft,0);
+ }else if(type==='bow'){
+  const curve=new THREE.CatmullRomCurve3([new THREE.Vector3(0,-.6,0),new THREE.Vector3(-.28,-.3,0),new THREE.Vector3(-.38,.3,0),new THREE.Vector3(-.28,.9,0),new THREE.Vector3(0,1.2,0)]);
+  part(new THREE.TubeGeometry(curve,16,.07,6,false),0x9c643b,0,0,0);
+  const string=part(new THREE.CylinderGeometry(.018,.018,1.8,5),0xe9e2cb,0,.3,0);
+  string.position.set(0,.3,0);
+  part(new THREE.CylinderGeometry(.025,.025,1.1,6),0xc7ad7b,-.12,.35,.13).rotation.x=Math.PI/2;
+ }else{
+  part(new THREE.CylinderGeometry(.075,.09,1.8,8),0x674377,0,.4,0);
+  part(new THREE.TorusGeometry(.22,.06,8,16),0xd4a4ff,0,1.4,0);
+  part(new THREE.SphereGeometry(.19,12,10),0x7dffed,0,1.4,0);
+ }
+ // All models use their grip as the origin, not the center of the blade or bow.
+ // This puts the hand around the handle instead of beside the weapon.
+ const grip=type==='sword'?{x:0,y:-.40}:type==='axe'?{x:0,y:-.30}:type==='bow'?{x:-.34,y:.30}:{x:0,y:-.35};
+ for(const child of weaponGroup.children){child.position.x-=grip.x;child.position.y-=grip.y}
+}
+
+function mpAvatar(p){
+ if(p.character==='spacemarine')requestSpaceMarineModel();if(p.character==='reaper2')requestReaperV2Model();
+ const root=new THREE.Group(),body=new THREE.Group();root.add(body);
+ const source=({werewolf:wolfVisual,kitsune:kitsuneVisual,bellshade:bellVisual,spacemarine:spaceMarineState==='ready'?spaceMarineVisual:reaperVisual,reaper:reaperVisual,reaper2:reaperV2State==='ready'?reaperV2Visual:reaperVisual})[p.character]||reaperVisual;
+ const copy=cloneSkinnedModel?cloneSkinnedModel(source):source.clone(true);
+ const links=new Map(),excluded=[];function strip(a,b){links.set(a,b);if(a===weaponGroup||a===bellStaff||a===scytheRig){excluded.push(b);return;}a.children.forEach((child,i)=>{if(b.children[i])strip(child,b.children[i]);});}strip(source,copy);for(const node of excluded)node.removeFromParent();
+ copy.visible=true;body.add(copy);const signature=scytheRig.clone(true);signature.visible=false;signature.position.set(.58,1.15,.28);body.add(signature);const remoteTail=links.get(tailRig),remoteTailAxe=links.get(tailAxe),remoteDaggers=p.character==='kitsune'?kitsuneArms.map(a=>links.get(a.dagger)).filter(Boolean):[];for(const d of remoteDaggers)d.visible=false;
+ const arm=new THREE.Group();arm.position.set(.65,1.25,.15);root.add(arm);
+ mpBuildWeapon(arm,p.weapon,p.character);arm.traverse(o=>{if(o.isMesh)o.userData.mpOwned=true;});
+  const fx=new THREE.Mesh(new THREE.TorusGeometry(1.5,.06,6,32),new THREE.MeshBasicMaterial({color:0x79dcff,transparent:true,opacity:.8}));fx.rotation.x=-Math.PI/2;fx.position.y=.25;fx.visible=false;fx.userData.mpOwned=true;root.add(fx);
+ scene.add(root);root.position.set(p.x,0,p.y);return {mesh:root,body,arm,fx,signature,remoteTail,remoteTailAxe,remoteDaggers,x:p.x,z:p.y,yaw:p.yaw||0,character:p.character,weapon:p.weapon,modelReady:p.character==='reaper2'?reaperV2State:p.character==='spacemarine'?spaceMarineState:'ready',attack:p.attack||0,attackAt:0,active:p.active};
+ }
+ function mpReset(){mpAttackEvents.clear();for(const v of mpVisuals.splice(0))mpDisposeVisual(v);mp.pendingHits=[];mp.id=null;mp.code=null;mp.battle=null;mp.host=null;mp.initialized=false;mp.cleared=false;mp.floor=1;mp.rewards=null;for(const id of mp.peers.keys())mpRemove(id);mpHud.style.display='none'}
+ function mpConnect(type){
+ mp.retry=false;
+  const name=leaderboardPlayerName()||'Adventurer',code=$('mpCode').value.trim().toUpperCase();
+  if(type==='join'&&!/^[A-F0-9]{12}$/.test(code)){mpStatus('Enter a valid 12-character room code.');return}
+  if(mp.socket)mp.socket.close();mpReset();mpStatus('Connecting… Free hosting may take a minute.');
+  const ws=new WebSocket('wss://shadow-dungeons-online.onrender.com');mp.socket=ws;
+  ws.onopen=()=>ws.send(JSON.stringify({type,name,code,token:mpToken}));
+  ws.onmessage=e=>{if(mp.socket!==ws)return;let m;try{m=JSON.parse(e.data)}catch{return}
+   if(m.type==='attackEvent'){const event={seq:m.seq,kind:m.kind,at:performance.now()};mpAttackEvents.set(m.id,event);mpApplyAttack(mp.peers.get(m.id),event);return;}if(m.type==='visual'){mpReceiveVisual(m);return;}if(m.type==='enemyDamage'){return;}
+   if(m.type==='error'){mp.retry=false;mpStatus(m.message);return}
+   if(m.type==='joined'){mp.id=m.id;mp.code=m.code;$('mpCode').value=m.code;mpStatus('Room '+m.code+' — press Start Dungeon when ready.');return}
+   if(m.type==='room'&&m.code===mp.code&&Array.isArray(m.players)){
+    mp.host=m.host||m.players[0]?.id;const nextFloor=m.floor||1;if(nextFloor!==mp.floor){mp.floor=nextFloor;mp.initialized=false;mp.cleared=false;if(running){level=nextFloor-1;advanceDungeonFloor();}}if(Number.isFinite(m.rewards)){if(mp.rewards!==null&&running&&m.rewards>mp.rewards){data.gold+=m.rewards-mp.rewards;persist();drawWeapons();drawSkills();drawAuras();}mp.rewards=m.rewards;}mp.battle=m.battle;mpApply();if(running&&m.chest&&!bossLoot)spawnBossLoot(new THREE.Vector3(m.chest.x,0,m.chest.z));if(mp.battle&&mp.pendingHits.length){for(const hit of mp.pendingHits.splice(0))if(hit.floor===mp.floor)mpSend(hit);}const ids=new Set();for(const p of m.players){if(p.id===mp.id)continue;ids.add(p.id);let peer=mp.peers.get(p.id);
+     if(!peer||peer.character!==p.character||peer.weapon!==p.weapon||peer.modelReady!==(p.character==='reaper2'?reaperV2State:p.character==='spacemarine'?spaceMarineState:'ready')){if(peer)mpRemove(p.id);peer=mpAvatar(p);mp.peers.set(p.id,peer);}
+     const event=mpAttackEvents.get(p.id);if(event&&performance.now()-event.at<1100)mpApplyAttack(peer,event);else if(peer.attack!==p.attack){mpApplyAttack(peer,{seq:p.attack,kind:p.attackKind,at:performance.now()});}
+     peer.yaw=p.yaw||0;peer.active=p.active;
+     peer.x=p.x;peer.z=p.y;
+    }for(const id of mp.peers.keys())if(!ids.has(id))mpRemove(id);
+    mpStatus(m.chest?'Boss defeated! Collect the shared chest.':isWilloFloor()&&running?'Healing sanctuary — approach the fountain together.':mp.cleared?'Shared battle cleared! Next floor shortly.':'Room '+mp.code+' · '+m.players.length+'/4 · '+m.players.map(p=>p.name).join(', '));
+   }
+  };
+  ws.onclose=event=>{if(mp.socket===ws){if(event.code===4001){mpReset();mpStatus('Connection replaced by another session.');return;}const previous=mp.code||$('mpCode').value;mpReset();if(/^[A-F0-9]{12}$/.test(previous)){$('mpCode').value=previous;mpStatus('Connection interrupted. Reconnecting when game is visible…');mp.retry=true;if(!document.hidden)setTimeout(()=>{if(mp.retry&&mp.socket===ws&&!document.hidden){mp.retry=false;mpConnect('join')}},1500);}else mpStatus('Disconnected. Create or join a room.')}};
+  ws.onerror=()=>{if(mp.socket===ws)mpStatus('Connection failed. Try again.')};
+ }
+ $('mpCreate').onclick=()=>mpConnect('create');$('mpJoin').onclick=()=>mpConnect('join');$('mpLeave').onclick=()=>{mp.retry=false;if(mp.socket)mp.socket.close();mp.socket=null;mpReset();mpStatus('Offline')};
+ function mpInitBattle(){if(!running||!mp.code||mp.battle||!enemies.length)return;enemies.forEach((e,i)=>e.mpId=i);mpSend({type:'battleInit',floor:mp.floor,enemies:enemies.map(e=>({hp:e.hp,x:e.obj.position.x,z:e.obj.position.z}))});}
+ function mpTick(){const now=performance.now();for(let i=mpVisuals.length-1;i>=0;i--){const v=mpVisuals[i],m=v.m,t=(now-v.start)/1000;if(t>=m.life||!running||m.floor!==mp.floor){mpDisposeVisual(v);mpVisuals.splice(i,1);continue;}if(m.kind==='projectile'){v.obj.position.x=m.x+Math.sin(m.yaw)*m.speed*t;v.obj.position.z=m.z+Math.cos(m.yaw)*m.speed*t;}else{v.obj.scale.setScalar(1+.7*t/m.life);v.obj.material.opacity=.9*(1-t/m.life);}}if(mp.code&&mp.socket?.readyState===WebSocket.OPEN&&now-mp.last>=100){mp.last=now;mpSend({type:'move',x:hero.position.x,y:hero.position.z,yaw:hero.rotation.y,character:data.character,weapon:data.weapon,active:running,attack:mp.attack,attackKind:mp.attackKind});if(running&&!mp.battle)mpInitBattle();if(running&&mp.host===mp.id){if(mp.battle&&!mp.cleared){mpSend({type:'battlePositions',enemies:enemies.map(e=>({id:e.mpId,x:e.obj.position.x,z:e.obj.position.z}))});}}}
+ for(const p of mp.peers.values()){p.mesh.visible=running&&p.active;p.mesh.position.lerp(new THREE.Vector3(p.x,0,p.z),.25);p.mesh.rotation.y=p.yaw;const age=(now-p.attackAt)/1000;const duration=p.attackKind==='normal'?.45:.85;const attacking=p.attackAt>0&&age<duration;p.arm.rotation.x=attacking?-Math.sin(age/duration*Math.PI)*2.4:0;p.body.rotation.y=attacking?Math.sin(age/duration*Math.PI)*.35:0;p.fx.visible=attacking;p.fx.scale.setScalar(p.attackKind==='normal'?.7:1.4);p.fx.material.opacity=attacking?1-age/duration:0;const ability=attacking&&p.attackKind==='character',t=ability?Math.min(1,age/duration):0,wave=Math.sin(t*Math.PI);p.signature.visible=ability&&(p.character==='reaper'||p.character==='reaper2');p.arm.visible=!p.signature.visible&&!(ability&&p.character==='kitsune');for(const d of p.remoteDaggers)d.visible=ability;if(p.signature.visible){p.signature.rotation.set(.25*wave,-1.2+3.6*t,-.65*wave);p.body.rotation.y=-.4+1.1*t;}if(p.character==='werewolf'){p.body.rotation.y=ability?Math.PI*2*Math.max(0,Math.min(1,(t-.16)/.72)):0;if(p.remoteTail)p.remoteTail.rotation.y=ability?-1+2.65*t:0;if(p.remoteTailAxe)p.remoteTailAxe.rotation.z=.7*wave;}if(ability&&p.character==='kitsune'){p.body.rotation.y=Math.sin(t*Math.PI*6)*.55;p.body.position.y=.12*Math.abs(Math.sin(t*Math.PI*3));}else p.body.position.y=0;if(ability&&p.character==='bellshade'){p.arm.rotation.z=-.65*wave;p.arm.rotation.x=.35*wave;}else p.arm.rotation.z=0;if(ability&&p.character==='spacemarine'){p.body.rotation.x=.22*wave;p.body.position.z=.35*wave;}else{p.body.rotation.x=0;p.body.position.z=0;}}}
+
+
+ $('mpInvite').onclick=async(event)=>{
+  event.preventDefault();event.stopPropagation();
+  const code=mp.code;
+  if(!code||mp.socket?.readyState!==WebSocket.OPEN){mpStatus('Connect to a room first.');return;}
+  const url=new URL('https://beastshade666.github.io/shadow-dungeons/multiplayer.html');
+  url.searchParams.set('room',code);
+  const field=$('mpInviteUrl');field.value=url.href;field.hidden=false;
+  if(navigator.share){
+   try{await navigator.share({title:'Shadow Dungeons',text:'Join my dungeon party!',url:url.href});$('mpInviteFeedback').textContent='Invitation shared.';return;}
+   catch(error){if(error.name==='AbortError')return;}
+  }
+  try{await navigator.clipboard.writeText(url.href);$('mpInviteFeedback').textContent='Link copied. Paste it into your message.';}
+  catch{field.focus();field.select();$('mpInviteFeedback').textContent='Copy the selected link manually.';}
+ };
+ const inviteCode=(new URLSearchParams(location.search).get('room')||'').toUpperCase();
+ if(/^[A-F0-9]{12}$/.test(inviteCode)){$('mpCode').value=inviteCode;mpStatus('Room invitation received. Choose your player name in the main menu and select Join Room.');}
+
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&mp.retry){mp.retry=false;mpConnect('join')}});
 syncLeaderboard();for(const entry of leaderboardEntries())syncLeaderboard(entry);setInterval(()=>syncLeaderboard(),30000);
 frame();
 </script></body></html>
