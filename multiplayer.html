@@ -2627,14 +2627,18 @@ function playerProjectileFlash(position,type,impact=false){
  ring.position.copy(position);scene.add(ring);
  specialEffects.push({ring,age:0,duration:impact?.26:.20});
 }
-function launchPlayerProjectile(type,target=null,yaw=hero.rotation.y,damage=1,special=false,offset=0){
- const bow=type==='bow',speed=special?20:bow?17:12,range=special?13:(weapons[type]||weapons.staff).range;
+function mpProjectileModel(type){const bow=type==='bow';
  const obj=bow?new THREE.Group():mesh(new THREE.SphereGeometry(.19,10,8),0x8dfff4);
  if(bow){
   const shaft=mesh(new THREE.CylinderGeometry(.045,.045,.78,6),0xd6b481);shaft.material.emissive.setHex(0x59401c);shaft.rotation.x=Math.PI/2;obj.add(shaft);
   const tip=mesh(new THREE.ConeGeometry(.11,.25,6),0xdce9f2);tip.rotation.x=Math.PI/2;tip.position.z=.48;obj.add(tip);
   const fletch=mesh(new THREE.BoxGeometry(.22,.12,.15),0x8a55d2);fletch.position.z=-.32;obj.add(fletch);
  }else{obj.material.emissive.setHex(0x62e6ff);obj.material.emissiveIntensity=1.2;}
+
+return obj;}
+function launchPlayerProjectile(type,target=null,yaw=hero.rotation.y,damage=1,special=false,offset=0){
+ const bow=type==='bow',speed=special?20:bow?17:12,range=special?13:(weapons[type]||weapons.staff).range;
+ const obj=mpProjectileModel(type);
  const dir=new THREE.Vector3(Math.sin(yaw),0,Math.cos(yaw));
  obj.position.copy(hero.position);obj.position.y=1.45;
  obj.position.x+=Math.cos(yaw)*offset;obj.position.z-=Math.sin(yaw)*offset;
@@ -2642,7 +2646,7 @@ function launchPlayerProjectile(type,target=null,yaw=hero.rotation.y,damage=1,sp
  const muzzle=obj.position.clone().addScaledVector(dir,.48);
  if(combatLineClear(hero.position.x,hero.position.z,muzzle.x,muzzle.z,.03))obj.position.copy(muzzle);
  obj.rotation.y=yaw;scene.add(obj);playerProjectileFlash(obj.position,type);
- projectiles.push({obj,target,dir,damage,speed,life:range/speed,soundType:type});
+ projectiles.push({obj,target,dir,damage,speed,life:range/speed,soundType:type});mpVisual('projectile',obj.position,yaw,{weapon:type,speed,life:range/speed});
 }
 function removePlayerProjectile(p){
  scene.remove(p.obj);
@@ -3387,7 +3391,7 @@ function characterAttack(){
  characterSwing={elapsed:0,duration:marine?.65:bell?.9:kitsune?.78:wolf?.85:.85,wolf,kitsune,bell,marine,hit:false,hits:0,hitEnemies:new Set(),aimYaw:hero.rotation.y};
  if(isReaperScytheActive()){scytheRig.visible=true;scytheTrail.visible=false;}
  if(kitsune){kitsuneDaggerActive=true;kitsuneDaggerSlash=1;kitsuneDaggersVisible()}
- weaponSound(bell?'staff':wolf?'axe':'sword',true);
+ weaponSound(bell?'staff':wolf?'axe':'sword',true);mpVisual('ability',hero.position,hero.rotation.y,{radius:wolf?3.2:2.5,color:bell?0x8affb5:kitsune?0xffb6ef:0x79dcff,life:.85});
 }
 function updateCharacterSwing(dt){
  if(!characterSwing)return;
@@ -3613,7 +3617,7 @@ function specialAttack(){
  const effect=(radius,color,duration=.5)=>{
   const ring=new THREE.Mesh(new THREE.TorusGeometry(radius,.11,8,48),new THREE.MeshBasicMaterial({color,transparent:true,opacity:.9,blending:THREE.AdditiveBlending,depthWrite:false}));
   ring.rotation.x=Math.PI/2;ring.position.copy(hero.position);ring.position.y=.16;scene.add(ring);
-  specialEffects.push({ring,age:0,duration});
+  specialEffects.push({ring,age:0,duration});mpVisual('ring',ring.position,hero.rotation.y,{radius,color,life:duration});
  };
  if(type==='sword'){
   // Full-circle spinning slash.
@@ -3934,6 +3938,10 @@ function frame(){
  // Multiplayer movement alpha: local combat is not shared.
  const mpToken=crypto.randomUUID();
  const mp={attack:0,attackKind:'normal',pendingHits:[],socket:null,id:null,code:null,peers:new Map(),last:0,battle:null,host:null,initialized:false,cleared:false,floor:1,rewards:null};
+ const mpVisuals=[];
+ function mpVisual(kind,pos,yaw,extra){if(mp.code)mpSend({type:'visual',kind,floor:mp.floor,x:pos.x,y:pos.y,z:pos.z,yaw,...extra});}
+ function mpReceiveVisual(m){if(!running||m.floor!==mp.floor)return; if(mpVisuals.length>=80)return;const obj=m.kind==='projectile'?mpProjectileModel(m.weapon):new THREE.Mesh(new THREE.TorusGeometry(m.radius,.11,8,48),new THREE.MeshBasicMaterial({color:m.color,transparent:true,opacity:.9,depthWrite:false,blending:THREE.AdditiveBlending}));obj.position.set(m.x,m.kind==='projectile'?m.y:.16,m.z);if(m.kind==='projectile'){obj.rotation.y=m.yaw;playerProjectileFlash(obj.position,m.weapon);}else obj.rotation.x=Math.PI/2;scene.add(obj);mpVisuals.push({obj,m,start:performance.now()});}
+ function mpDisposeVisual(v){scene.remove(v.obj);v.obj.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.dispose();}});}
  function mpSend(m){if(mp.socket?.readyState===WebSocket.OPEN)mp.socket.send(JSON.stringify(m))}
  function mpApply(){if(!running||!mp.battle)return; if(!mp.initialized){enemies.forEach((e,i)=>e.mpId=i);mp.initialized=true;} for(const e of [...enemies]){const b=mp.battle.enemies[e.mpId];if(!b||b.hp<=0){removeEnemyHealthBar(e);scene.remove(e.obj);disposeTransientObject(e.obj);enemies.splice(enemies.indexOf(e),1);continue;}e.hp=b.hp;updateEnemyHealthBar(e);if(mp.host!==mp.id){e.obj.position.x=b.x;e.obj.position.z=b.z;}}if(mp.battle.cleared&&!mp.cleared){mp.cleared=true;mpStatus('Shared battle cleared! Next floor shortly.');}}
  const mpPanel=document.createElement('section');
@@ -3995,7 +4003,7 @@ function mpAvatar(p){
   const fx=new THREE.Mesh(new THREE.TorusGeometry(1.5,.06,6,32),new THREE.MeshBasicMaterial({color:0x79dcff,transparent:true,opacity:.8}));fx.rotation.x=-Math.PI/2;fx.position.y=.25;fx.visible=false;fx.userData.mpOwned=true;root.add(fx);
  scene.add(root);root.position.set(p.x,0,p.y);return {mesh:root,body,arm,fx,x:p.x,z:p.y,yaw:p.yaw||0,character:p.character,weapon:p.weapon,modelReady:p.character==='reaper2'?reaperV2State:p.character==='spacemarine'?spaceMarineState:'ready',attack:p.attack||0,attackAt:0,active:p.active};
  }
- function mpReset(){mp.pendingHits=[];mp.id=null;mp.code=null;mp.battle=null;mp.host=null;mp.initialized=false;mp.cleared=false;mp.floor=1;mp.rewards=null;for(const id of mp.peers.keys())mpRemove(id);mpHud.style.display='none'}
+ function mpReset(){for(const v of mpVisuals.splice(0))mpDisposeVisual(v);mp.pendingHits=[];mp.id=null;mp.code=null;mp.battle=null;mp.host=null;mp.initialized=false;mp.cleared=false;mp.floor=1;mp.rewards=null;for(const id of mp.peers.keys())mpRemove(id);mpHud.style.display='none'}
  function mpConnect(type){
  mp.retry=false;
   const name=leaderboardPlayerName()||'Adventurer',code=$('mpCode').value.trim().toUpperCase();
@@ -4004,7 +4012,7 @@ function mpAvatar(p){
   const ws=new WebSocket('wss://shadow-dungeons-online.onrender.com');mp.socket=ws;
   ws.onopen=()=>ws.send(JSON.stringify({type,name,code,token:mpToken}));
   ws.onmessage=e=>{if(mp.socket!==ws)return;let m;try{m=JSON.parse(e.data)}catch{return}
-   if(m.type==='enemyDamage'){return;}
+   if(m.type==='visual'){mpReceiveVisual(m);return;}if(m.type==='enemyDamage'){return;}
    if(m.type==='error'){mp.retry=false;mpStatus(m.message);return}
    if(m.type==='joined'){mp.id=m.id;mp.code=m.code;$('mpCode').value=m.code;mpStatus('Room '+m.code+' — press Start Dungeon when ready.');return}
    if(m.type==='room'&&m.code===mp.code&&Array.isArray(m.players)){
@@ -4022,7 +4030,7 @@ function mpAvatar(p){
  }
  $('mpCreate').onclick=()=>mpConnect('create');$('mpJoin').onclick=()=>mpConnect('join');$('mpLeave').onclick=()=>{mp.retry=false;if(mp.socket)mp.socket.close();mp.socket=null;mpReset();mpStatus('Offline')};
  function mpInitBattle(){if(!running||!mp.code||mp.battle||!enemies.length)return;enemies.forEach((e,i)=>e.mpId=i);mpSend({type:'battleInit',floor:mp.floor,enemies:enemies.map(e=>({hp:e.hp,x:e.obj.position.x,z:e.obj.position.z}))});}
- function mpTick(){const now=performance.now();if(mp.code&&mp.socket?.readyState===WebSocket.OPEN&&now-mp.last>=100){mp.last=now;mpSend({type:'move',x:hero.position.x,y:hero.position.z,yaw:hero.rotation.y,character:data.character,weapon:data.weapon,active:running,attack:mp.attack,attackKind:mp.attackKind});if(running&&!mp.battle)mpInitBattle();if(running&&mp.host===mp.id){if(mp.battle&&!mp.cleared){mpSend({type:'battlePositions',enemies:enemies.map(e=>({id:e.mpId,x:e.obj.position.x,z:e.obj.position.z}))});}}}
+ function mpTick(){const now=performance.now();for(let i=mpVisuals.length-1;i>=0;i--){const v=mpVisuals[i],m=v.m,t=(now-v.start)/1000;if(t>=m.life||!running||m.floor!==mp.floor){mpDisposeVisual(v);mpVisuals.splice(i,1);continue;}if(m.kind==='projectile'){v.obj.position.x=m.x+Math.sin(m.yaw)*m.speed*t;v.obj.position.z=m.z+Math.cos(m.yaw)*m.speed*t;}else{v.obj.scale.setScalar(1+.7*t/m.life);v.obj.material.opacity=.9*(1-t/m.life);}}if(mp.code&&mp.socket?.readyState===WebSocket.OPEN&&now-mp.last>=100){mp.last=now;mpSend({type:'move',x:hero.position.x,y:hero.position.z,yaw:hero.rotation.y,character:data.character,weapon:data.weapon,active:running,attack:mp.attack,attackKind:mp.attackKind});if(running&&!mp.battle)mpInitBattle();if(running&&mp.host===mp.id){if(mp.battle&&!mp.cleared){mpSend({type:'battlePositions',enemies:enemies.map(e=>({id:e.mpId,x:e.obj.position.x,z:e.obj.position.z}))});}}}
  for(const p of mp.peers.values()){p.mesh.visible=running&&p.active;p.mesh.position.lerp(new THREE.Vector3(p.x,0,p.z),.25);p.mesh.rotation.y=p.yaw;const age=(now-p.attackAt)/1000;const duration=p.attackKind==='normal'?.45:.85;const attacking=p.attackAt>0&&age<duration;p.arm.rotation.x=attacking?-Math.sin(age/duration*Math.PI)*2.4:0;p.body.rotation.y=attacking?Math.sin(age/duration*Math.PI)*.35:0;p.fx.visible=attacking;p.fx.scale.setScalar(p.attackKind==='normal'?.7:1.4);p.fx.material.opacity=attacking?1-age/duration:0}}
 
 
