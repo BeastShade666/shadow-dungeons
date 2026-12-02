@@ -3928,12 +3928,15 @@ function frame(){
  mpPanel.style.cssText='padding:12px;border:1px solid #7561a0;border-radius:10px;margin:8px 0;color:white;background:#211a30';
  mpPanel.innerHTML='<strong>ONLINE PARTY — battle alpha</strong><p>Shared battles, automatic floor progression and party gold. Experimental co-op.</p><input id="mpName" maxlength="24" placeholder="Player name" aria-label="Player name"><input id="mpCode" maxlength="12" placeholder="Room code" aria-label="Room code"><button id="mpCreate">Create Room</button> <button id="mpJoin">Join Room</button> <button id="mpLeave">Leave Room</button> <button id="mpInvite" disabled>Invite to Room</button><input id="mpInviteUrl" readonly hidden aria-label="Room invite link"><p id="mpStatus" role="status">Offline</p>';
  $('start').insertAdjacentElement('afterend',mpPanel);
+ $('mpName').value=leaderboardPlayerName();
+ $('leaderboardName').addEventListener('input',()=>{$('mpName').value=leaderboardPlayerName()});
+ $('mpName').readOnly=true;
  const mpHud=document.createElement('div');mpHud.style.cssText='position:fixed;top:8px;right:8px;z-index:1000;background:#201a30e8;color:white;padding:8px;border-radius:8px;font:12px system-ui;display:none;max-width:45vw;pointer-events:none';document.body.appendChild(mpHud);
  function mpStatus(t){$('mpInvite').disabled=!mp.code;if(!mp.code){$('mpInviteUrl').hidden=true;$('mpInviteUrl').value='';}$('mpStatus').textContent=t;mpHud.textContent=t;mpHud.style.display=mp.code?'block':'none'}
  function mpRemove(id){const p=mp.peers.get(id);if(!p)return;scene.remove(p.mesh);p.mesh.geometry.dispose();p.mesh.material.dispose();mp.peers.delete(id)}
  function mpReset(){mp.id=null;mp.code=null;mp.battle=null;mp.host=null;mp.initialized=false;mp.cleared=false;mp.floor=1;mp.rewards=null;for(const id of mp.peers.keys())mpRemove(id);mpHud.style.display='none'}
  function mpConnect(type){
-  const name=$('mpName').value.trim()||leaderboardPlayerName()||'Adventurer',code=$('mpCode').value.trim().toUpperCase();
+  const name=leaderboardPlayerName()||'Adventurer',code=$('mpCode').value.trim().toUpperCase();
   if(type==='join'&&!/^[A-F0-9]{12}$/.test(code)){mpStatus('Enter a valid 12-character room code.');return}
   if(mp.socket)mp.socket.close();mpReset();mpStatus('Connecting… Free hosting may take a minute.');
   const ws=new WebSocket('wss://shadow-dungeons-online.onrender.com');mp.socket=ws;
@@ -3966,7 +3969,7 @@ function frame(){
   try{await navigator.clipboard.writeText(url.href);mpStatus('Invite link copied. Paste it into your chat. Keep this game tab open.');}catch{field.focus();field.select();}
  };
  const inviteCode=(new URLSearchParams(location.search).get('room')||'').toUpperCase();
- if(/^[A-F0-9]{12}$/.test(inviteCode)){$('mpCode').value=inviteCode;mpStatus('Room invitation received. Enter your name and select Join Room.');}
+ if(/^[A-F0-9]{12}$/.test(inviteCode)){$('mpCode').value=inviteCode;mpStatus('Room invitation received. Choose your player name in the main menu and select Join Room.');}
 
 frame();
 
