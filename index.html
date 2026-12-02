@@ -2581,7 +2581,7 @@ function combatLineClear(x,z,tx,tz,margin=.04){
 function heroCanHit(e){
  return combatLineClear(hero.position.x,hero.position.z,e.obj.position.x,e.obj.position.z);
 }
-function damageEnemy(e,amount,soundType=data.weapon){
+function damageEnemy(e,amount,soundType=data.weapon){if(spectating)return;
  if(!enemies.includes(e)||!heroCanHit(e))return;
  if(mp.code){
  const id=Number.isInteger(e.mpId)?e.mpId:enemies.indexOf(e);
@@ -2659,7 +2659,7 @@ function removePlayerProjectile(p){
 }
 function clearPlayerProjectiles(){for(const p of [...projectiles])removePlayerProjectile(p);}
 
-function attack(){
+function attack(){if(spectating)return;
  const w=weapons[data.weapon]||weapons.sword;
  if(!running||paused||isReaperScytheActive()||swing?.axe||performance.now()-lastAttack<w.cooldown*attackSpeed())return;
  const wolfMelee=data.character==='werewolf'&&(data.weapon==='sword'||data.weapon==='axe');
@@ -3382,7 +3382,7 @@ function updateFrontScythePose(){
  scytheRig.updateWorldMatrix(true,true);
 }
 
-function characterAttack(){
+function characterAttack(){if(spectating)return;
  if(!running||paused||characterSwing||performance.now()-lastCharacterAttack<8000)return;
  lastCharacterAttack=performance.now();mpAttack('character');
  const wolf=data.character==='werewolf',kitsune=data.character==='kitsune',bell=data.character==='bellshade',marine=data.character==='spacemarine';
@@ -3608,7 +3608,7 @@ function animateHeroBody(dt,t){
  });
 }
 const specialEffects=[];
-function specialAttack(){
+function specialAttack(){if(spectating)return;
  if(!running||paused||isReaperScytheActive()||performance.now()-lastSpecial<6500)return;
  lastSpecial=performance.now();mpAttack('special');
  const type=data.weapon,w=weapons[type]||weapons.sword;
@@ -3771,10 +3771,14 @@ $('heroColor').value=data.heroColor in colorMap?data.heroColor:'purple';$('heroC
 if(data.character==='spacemarine')requestSpaceMarineModel();
 if(data.character==='reaper2')requestReaperV2Model();
 const clock=new THREE.Clock();
+let spectating=false,spectateIndex=0;
+function endSpectate(){spectating=false;hero.visible=true;document.getElementById('spectateBanner')?.remove();if(running)$('controls').style.display='flex';}
+function beginSpectate(){spectating=true;hero.visible=false;attackHeld=false;keys.clear();clearPlayerProjectiles();swing=null;characterSwing=null;$('controls').style.display='none';const b=document.createElement('button');b.id='spectateBanner';b.style.cssText='position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:1000;padding:12px;color:white;background:#211a30';b.onclick=()=>spectateIndex++;document.body.appendChild(b);mpSend({type:'death',floor:mp.floor});refresh();}
 function hurtHero(amount){
- if(!running||paused||invuln>0)return;
+ if(spectating||!running||paused||invuln>0)return;
  hp=Math.max(0,hp-amount);invuln=.85;
  if(hp<=0){
+  if(mp.code){recordLeaderboardFloor(level);beginSpectate();return;}
   // Roguelike death: reset the dungeon floor only; preserve purchased skills,
   // gold, weapons, characters and auras.
   const goldKept=data.gold;
@@ -3784,7 +3788,7 @@ function hurtHero(amount){
   $('start').textContent='Retry Dungeon';
  }
 }
-function dash(){
+function dash(){if(spectating)return;
  if(!running||paused||webRootTime>0||dashCooldown>0||dashTime>0)return;
  let x=Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'))+joy.x;
  let z=Number(keys.has('KeyS')||keys.has('ArrowDown'))-Number(keys.has('KeyW')||keys.has('ArrowUp'))+joy.z;
@@ -3814,6 +3818,7 @@ function frame(){
  requestAnimationFrame(frame);
  mpTick();
  if(webglUnavailable)return;
+ if(spectating){clock.getDelta();const alive=[...mp.peers.values()].filter(p=>p.active&&!p.dead);const target=alive[spectateIndex%alive.length];const b=$('spectateBanner');if(b)b.textContent=target?'Spectating '+target.name+' · Tap to switch · Revive at Floor '+(Math.floor(level/15)+1)*15:'Waiting for surviving party members';if(target){const p=target.mesh.position;camera.position.lerp(new THREE.Vector3(p.x+7,8,p.z+7),.12);camera.lookAt(p.x,1,p.z);}safeRender();return;}
  const dt=Math.min(clock.getDelta(),.05);
  if(axeInspection&&!axeInspectionStarted){
   axeInspectionStarted=true;
@@ -4018,14 +4023,14 @@ function mpAvatar(p){
   const ws=new WebSocket('wss://shadow-dungeons-online.onrender.com');mp.socket=ws;
   ws.onopen=()=>ws.send(JSON.stringify({type,name,code,token:mpToken}));
   ws.onmessage=e=>{if(mp.socket!==ws)return;let m;try{m=JSON.parse(e.data)}catch{return}
-   if(m.type==='attackEvent'){const event={seq:m.seq,kind:m.kind,at:performance.now()};mpAttackEvents.set(m.id,event);mpApplyAttack(mp.peers.get(m.id),event);return;}if(m.type==='visual'){mpReceiveVisual(m);return;}if(m.type==='enemyDamage'){return;}
+   if(m.type==='partyWipe'){endSpectate();hp=0;level=1;show('Your party fell. Retry from Floor 1.');return;}if(m.type==='attackEvent'){const event={seq:m.seq,kind:m.kind,at:performance.now()};mpAttackEvents.set(m.id,event);mpApplyAttack(mp.peers.get(m.id),event);return;}if(m.type==='visual'){mpReceiveVisual(m);return;}if(m.type==='enemyDamage'){return;}
    if(m.type==='error'){mp.retry=false;mpStatus(m.message);return}
    if(m.type==='joined'){mp.id=m.id;mp.code=m.code;$('mpCode').value=m.code;mpStatus('Room '+m.code+' — press Start Dungeon when ready.');return}
    if(m.type==='room'&&m.code===mp.code&&Array.isArray(m.players)){
-    mp.host=m.host||m.players[0]?.id;const nextFloor=m.floor||1;if(nextFloor!==mp.floor){mp.floor=nextFloor;mp.initialized=false;mp.cleared=false;if(running){level=nextFloor-1;advanceDungeonFloor();}}if(Number.isFinite(m.rewards)){if(mp.rewards!==null&&running&&m.rewards>mp.rewards){data.gold+=m.rewards-mp.rewards;persist();drawWeapons();drawSkills();drawAuras();}mp.rewards=m.rewards;}mp.battle=m.battle;mpApply();if(running&&m.chest&&!bossLoot)spawnBossLoot(new THREE.Vector3(m.chest.x,0,m.chest.z));if(mp.battle&&mp.pendingHits.length){for(const hit of mp.pendingHits.splice(0))if(hit.floor===mp.floor)mpSend(hit);}const ids=new Set();for(const p of m.players){if(p.id===mp.id)continue;ids.add(p.id);let peer=mp.peers.get(p.id);
+    mp.host=m.host||m.players[0]?.id;const nextFloor=m.floor||1;if(nextFloor!==mp.floor){mp.floor=nextFloor;mp.initialized=false;mp.cleared=false;if(running){level=nextFloor-1;advanceDungeonFloor();if(spectating){if(nextFloor%15===0){hp=maxHealth();endSpectate();refresh();}else hp=0;}}}if(Number.isFinite(m.rewards)){if(mp.rewards!==null&&running&&m.rewards>mp.rewards){data.gold+=m.rewards-mp.rewards;persist();drawWeapons();drawSkills();drawAuras();}mp.rewards=m.rewards;}mp.battle=m.battle;mpApply();if(running&&m.chest&&!bossLoot)spawnBossLoot(new THREE.Vector3(m.chest.x,0,m.chest.z));if(mp.battle&&mp.pendingHits.length){for(const hit of mp.pendingHits.splice(0))if(hit.floor===mp.floor)mpSend(hit);}const ids=new Set();for(const p of m.players){if(p.id===mp.id)continue;ids.add(p.id);let peer=mp.peers.get(p.id);
      if(!peer||peer.character!==p.character||peer.weapon!==p.weapon||peer.modelReady!==(p.character==='reaper2'?reaperV2State:p.character==='spacemarine'?spaceMarineState:'ready')){if(peer)mpRemove(p.id);peer=mpAvatar(p);mp.peers.set(p.id,peer);}
      const event=mpAttackEvents.get(p.id);if(event&&performance.now()-event.at<1100)mpApplyAttack(peer,event);else if(peer.attack!==p.attack){mpApplyAttack(peer,{seq:p.attack,kind:p.attackKind,at:performance.now()});}
-     peer.yaw=p.yaw||0;peer.active=p.active;
+     peer.yaw=p.yaw||0;peer.active=p.active;peer.dead=p.dead;peer.name=p.name;
      peer.x=p.x;peer.z=p.y;
     }for(const id of mp.peers.keys())if(!ids.has(id))mpRemove(id);
     mpStatus(m.chest?'Boss defeated! Collect the shared chest.':isWilloFloor()&&running?'Healing sanctuary — approach the fountain together.':mp.cleared?'Shared battle cleared! Next floor shortly.':'Room '+mp.code+' · '+m.players.length+'/4 · '+m.players.map(p=>p.name).join(', '));
@@ -4036,8 +4041,8 @@ function mpAvatar(p){
  }
  $('mpCreate').onclick=()=>mpConnect('create');$('mpJoin').onclick=()=>mpConnect('join');$('mpLeave').onclick=()=>{mp.retry=false;if(mp.socket)mp.socket.close();mp.socket=null;mpReset();mpStatus('Offline')};
  function mpInitBattle(){if(!running||!mp.code||mp.battle||!enemies.length)return;enemies.forEach((e,i)=>e.mpId=i);mpSend({type:'battleInit',floor:mp.floor,enemies:enemies.map(e=>({hp:e.hp,x:e.obj.position.x,z:e.obj.position.z}))});}
- function mpTick(){const now=performance.now();for(let i=mpVisuals.length-1;i>=0;i--){const v=mpVisuals[i],m=v.m,t=(now-v.start)/1000;if(t>=m.life||!running||m.floor!==mp.floor){mpDisposeVisual(v);mpVisuals.splice(i,1);continue;}if(m.kind==='projectile'){v.obj.position.x=m.x+Math.sin(m.yaw)*m.speed*t;v.obj.position.z=m.z+Math.cos(m.yaw)*m.speed*t;}else{v.obj.scale.setScalar(1+.7*t/m.life);v.obj.material.opacity=.9*(1-t/m.life);}}if(mp.code&&mp.socket?.readyState===WebSocket.OPEN&&now-mp.last>=100){mp.last=now;mpSend({type:'move',x:hero.position.x,y:hero.position.z,yaw:hero.rotation.y,character:data.character,weapon:data.weapon,active:running,attack:mp.attack,attackKind:mp.attackKind});if(running&&!mp.battle)mpInitBattle();if(running&&mp.host===mp.id){if(mp.battle&&!mp.cleared){mpSend({type:'battlePositions',enemies:enemies.map(e=>({id:e.mpId,x:e.obj.position.x,z:e.obj.position.z}))});}}}
- for(const p of mp.peers.values()){p.mesh.visible=running&&p.active;p.mesh.position.lerp(new THREE.Vector3(p.x,0,p.z),.25);p.mesh.rotation.y=p.yaw;const age=(now-p.attackAt)/1000;const duration=p.attackKind==='normal'?.45:.85;const attacking=p.attackAt>0&&age<duration;p.arm.rotation.x=attacking?-Math.sin(age/duration*Math.PI)*2.4:0;p.body.rotation.y=attacking?Math.sin(age/duration*Math.PI)*.35:0;p.fx.visible=attacking;p.fx.scale.setScalar(p.attackKind==='normal'?.7:1.4);p.fx.material.opacity=attacking?1-age/duration:0;const ability=attacking&&p.attackKind==='character',t=ability?Math.min(1,age/duration):0,wave=Math.sin(t*Math.PI);p.signature.visible=ability&&(p.character==='reaper'||p.character==='reaper2');p.arm.visible=!p.signature.visible&&!(ability&&p.character==='kitsune');for(const d of p.remoteDaggers)d.visible=ability;if(p.signature.visible){p.signature.rotation.set(.25*wave,-1.2+3.6*t,-.65*wave);p.body.rotation.y=-.4+1.1*t;}if(p.character==='werewolf'){p.body.rotation.y=ability?Math.PI*2*Math.max(0,Math.min(1,(t-.16)/.72)):0;if(p.remoteTail)p.remoteTail.rotation.y=ability?-1+2.65*t:0;if(p.remoteTailAxe)p.remoteTailAxe.rotation.z=.7*wave;}if(ability&&p.character==='kitsune'){p.body.rotation.y=Math.sin(t*Math.PI*6)*.55;p.body.position.y=.12*Math.abs(Math.sin(t*Math.PI*3));}else p.body.position.y=0;if(ability&&p.character==='bellshade'){p.arm.rotation.z=-.65*wave;p.arm.rotation.x=.35*wave;}else p.arm.rotation.z=0;if(ability&&p.character==='spacemarine'){p.body.rotation.x=.22*wave;p.body.position.z=.35*wave;}else{p.body.rotation.x=0;p.body.position.z=0;}}}
+ function mpTick(){const now=performance.now();for(let i=mpVisuals.length-1;i>=0;i--){const v=mpVisuals[i],m=v.m,t=(now-v.start)/1000;if(t>=m.life||!running||m.floor!==mp.floor){mpDisposeVisual(v);mpVisuals.splice(i,1);continue;}if(m.kind==='projectile'){v.obj.position.x=m.x+Math.sin(m.yaw)*m.speed*t;v.obj.position.z=m.z+Math.cos(m.yaw)*m.speed*t;}else{v.obj.scale.setScalar(1+.7*t/m.life);v.obj.material.opacity=.9*(1-t/m.life);}}if(mp.code&&mp.socket?.readyState===WebSocket.OPEN&&now-mp.last>=100){mp.last=now;mpSend({type:'move',x:hero.position.x,y:hero.position.z,yaw:hero.rotation.y,character:data.character,weapon:data.weapon,active:running,attack:mp.attack,attackKind:mp.attackKind});if(running&&!spectating&&!mp.battle)mpInitBattle();if(running&&!spectating&&mp.host===mp.id){if(mp.battle&&!mp.cleared){mpSend({type:'battlePositions',enemies:enemies.map(e=>({id:e.mpId,x:e.obj.position.x,z:e.obj.position.z}))});}}}
+ for(const p of mp.peers.values()){p.mesh.visible=running&&p.active&&!p.dead;p.mesh.position.lerp(new THREE.Vector3(p.x,0,p.z),.25);p.mesh.rotation.y=p.yaw;const age=(now-p.attackAt)/1000;const duration=p.attackKind==='normal'?.45:.85;const attacking=p.attackAt>0&&age<duration;p.arm.rotation.x=attacking?-Math.sin(age/duration*Math.PI)*2.4:0;p.body.rotation.y=attacking?Math.sin(age/duration*Math.PI)*.35:0;p.fx.visible=attacking;p.fx.scale.setScalar(p.attackKind==='normal'?.7:1.4);p.fx.material.opacity=attacking?1-age/duration:0;const ability=attacking&&p.attackKind==='character',t=ability?Math.min(1,age/duration):0,wave=Math.sin(t*Math.PI);p.signature.visible=ability&&(p.character==='reaper'||p.character==='reaper2');p.arm.visible=!p.signature.visible&&!(ability&&p.character==='kitsune');for(const d of p.remoteDaggers)d.visible=ability;if(p.signature.visible){p.signature.rotation.set(.25*wave,-1.2+3.6*t,-.65*wave);p.body.rotation.y=-.4+1.1*t;}if(p.character==='werewolf'){p.body.rotation.y=ability?Math.PI*2*Math.max(0,Math.min(1,(t-.16)/.72)):0;if(p.remoteTail)p.remoteTail.rotation.y=ability?-1+2.65*t:0;if(p.remoteTailAxe)p.remoteTailAxe.rotation.z=.7*wave;}if(ability&&p.character==='kitsune'){p.body.rotation.y=Math.sin(t*Math.PI*6)*.55;p.body.position.y=.12*Math.abs(Math.sin(t*Math.PI*3));}else p.body.position.y=0;if(ability&&p.character==='bellshade'){p.arm.rotation.z=-.65*wave;p.arm.rotation.x=.35*wave;}else p.arm.rotation.z=0;if(ability&&p.character==='spacemarine'){p.body.rotation.x=.22*wave;p.body.position.z=.35*wave;}else{p.body.rotation.x=0;p.body.position.z=0;}}}
 
 
  $('mpInvite').onclick=async(event)=>{
