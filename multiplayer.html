@@ -2251,7 +2251,7 @@ function updateWilloSanctuary(dt){
  w.sparkle.position.y=3.75+Math.sin(performance.now()*.002)*.12;
  if(w.healed){
   w.finishTimer-=dt;
-  if(w.finishTimer<=0){clearWilloSanctuary();advanceDungeonFloor()}
+  if(mp.code){if(Math.hypot(hero.position.x,hero.position.z)<2.9&&performance.now()-(w.lastReady||0)>500){w.lastReady=performance.now();mpSend({type:'sanctuaryReady',floor:mp.floor});}return;}if(w.finishTimer<=0){clearWilloSanctuary();advanceDungeonFloor()}
   return;
  }
  if(Math.hypot(hero.position.x,hero.position.z)<2.9){
@@ -2283,6 +2283,7 @@ function updateBossLoot(dt){
  const d=Math.hypot(hero.position.x-bossLoot.group.position.x,hero.position.z-bossLoot.group.position.z);
  // Give the player a moment to see the reward before proximity collection.
  if(bossLoot.age<1.5||d>1.65)return;
+ if(mp.code){if(performance.now()-(bossLoot.lastClaim||0)>500){bossLoot.lastClaim=performance.now();mpSend({type:'claimChest',floor:mp.floor});}return;}
  const bonus=isOverlordFloor()?300*Math.floor(level/50):20+Math.floor(bossLoot.floor/3)*10;
  data.gold+=bonus;
  persist();drawWeapons();drawSkills();drawAuras();
@@ -3898,7 +3899,7 @@ function frame(){
   updateBossBolts(dt);
   updateMonsterShots(dt);
   updateBossExplosions(dt);
-  if(!axeInspection&&!mp.code){updateBossLoot(dt);updateWilloSanctuary(dt);}
+  if(!axeInspection){updateBossLoot(dt);updateWilloSanctuary(dt);}
   updateSpecialEffects(dt);
   refresh();
  }
@@ -4018,13 +4019,13 @@ function mpAvatar(p){
    if(m.type==='error'){mp.retry=false;mpStatus(m.message);return}
    if(m.type==='joined'){mp.id=m.id;mp.code=m.code;$('mpCode').value=m.code;mpStatus('Room '+m.code+' — press Start Dungeon when ready.');return}
    if(m.type==='room'&&m.code===mp.code&&Array.isArray(m.players)){
-    mp.host=m.host||m.players[0]?.id;const nextFloor=m.floor||1;if(nextFloor!==mp.floor){mp.floor=nextFloor;mp.initialized=false;mp.cleared=false;if(running){level=nextFloor-1;advanceDungeonFloor();}}if(Number.isFinite(m.rewards)){if(mp.rewards!==null&&running&&m.rewards>mp.rewards){data.gold+=m.rewards-mp.rewards;persist();drawWeapons();drawSkills();drawAuras();}mp.rewards=m.rewards;}mp.battle=m.battle;mpApply();if(mp.battle&&mp.pendingHits.length){for(const hit of mp.pendingHits.splice(0))if(hit.floor===mp.floor)mpSend(hit);}const ids=new Set();for(const p of m.players){if(p.id===mp.id)continue;ids.add(p.id);let peer=mp.peers.get(p.id);
+    mp.host=m.host||m.players[0]?.id;const nextFloor=m.floor||1;if(nextFloor!==mp.floor){mp.floor=nextFloor;mp.initialized=false;mp.cleared=false;if(running){level=nextFloor-1;advanceDungeonFloor();}}if(Number.isFinite(m.rewards)){if(mp.rewards!==null&&running&&m.rewards>mp.rewards){data.gold+=m.rewards-mp.rewards;persist();drawWeapons();drawSkills();drawAuras();}mp.rewards=m.rewards;}mp.battle=m.battle;mpApply();if(running&&m.chest&&!bossLoot)spawnBossLoot(new THREE.Vector3(m.chest.x,0,m.chest.z));if(mp.battle&&mp.pendingHits.length){for(const hit of mp.pendingHits.splice(0))if(hit.floor===mp.floor)mpSend(hit);}const ids=new Set();for(const p of m.players){if(p.id===mp.id)continue;ids.add(p.id);let peer=mp.peers.get(p.id);
      if(!peer||peer.character!==p.character||peer.weapon!==p.weapon||peer.modelReady!==(p.character==='reaper2'?reaperV2State:p.character==='spacemarine'?spaceMarineState:'ready')){if(peer)mpRemove(p.id);peer=mpAvatar(p);mp.peers.set(p.id,peer);}
      const event=mpAttackEvents.get(p.id);if(event&&performance.now()-event.at<1100)mpApplyAttack(peer,event);else if(peer.attack!==p.attack){mpApplyAttack(peer,{seq:p.attack,kind:p.attackKind,at:performance.now()});}
      peer.yaw=p.yaw||0;peer.active=p.active;
      peer.x=p.x;peer.z=p.y;
     }for(const id of mp.peers.keys())if(!ids.has(id))mpRemove(id);
-    mpStatus(mp.cleared?'Shared battle cleared! Next floor shortly.':'Room '+mp.code+' · '+m.players.length+'/4 · '+m.players.map(p=>p.name).join(', '));
+    mpStatus(m.chest?'Boss defeated! Collect the shared chest.':isWilloFloor()&&running?'Healing sanctuary — approach the fountain together.':mp.cleared?'Shared battle cleared! Next floor shortly.':'Room '+mp.code+' · '+m.players.length+'/4 · '+m.players.map(p=>p.name).join(', '));
    }
   };
   ws.onclose=event=>{if(mp.socket===ws){if(event.code===4001){mpReset();mpStatus('Connection replaced by another session.');return;}const previous=mp.code||$('mpCode').value;mpReset();if(/^[A-F0-9]{12}$/.test(previous)){$('mpCode').value=previous;mpStatus('Connection interrupted. Reconnecting when game is visible…');mp.retry=true;if(!document.hidden)setTimeout(()=>{if(mp.retry&&mp.socket===ws&&!document.hidden){mp.retry=false;mpConnect('join')}},1500);}else mpStatus('Disconnected. Create or join a room.')}};
