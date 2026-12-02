@@ -22,9 +22,12 @@ wss.on('connection',s=>{
     if(m.type==='create'||m.type==='join'){
       let r;
       if(m.type==='create'){if(rooms.size>=100)return send(s,{type:'error',message:'Server full'});let code;do{code=crypto.randomBytes(6).toString('hex').toUpperCase();}while(rooms.has(code));r={code,members:new Set(),floor:1,rewards:0};}
-      else {r=rooms.get(String(m.code||'').trim().toUpperCase());if(!r||r.members.size>=4&&!r.members.has(s))return send(s,{type:'error',message:'Room unavailable or full'});}
+      else {r=rooms.get(String(m.code||'').trim().toUpperCase());if(!r)return send(s,{type:'error',message:'Room expired or unavailable'});
+ const token=typeof m.token==='string'&&/^[a-f0-9-]{36}$/i.test(m.token)?m.token:null;
+ if(token){for(const p of [...r.members])if(p!==s&&p.token===token){r.members.delete(p);p.room=null;p.close(4001,'Replaced by reconnect');}}
+ if(r.members.size>=4&&!r.members.has(s))return send(s,{type:'error',message:'Room is full (4 players)'});}
       if(s.room===r)return snapshot(r);
-      leave(s);rooms.set(r.code,r);s.room=r;s.name=String(m.name||'Adventurer').slice(0,24);s.x=0;s.y=0;r.members.add(s);send(s,{type:'joined',id:s.id,code:r.code});snapshot(r);
+      leave(s);rooms.set(r.code,r);s.room=r;s.token=typeof m.token==='string'&&/^[a-f0-9-]{36}$/i.test(m.token)?m.token:null;s.name=String(m.name||'Adventurer').slice(0,24);s.x=0;s.y=0;r.members.add(s);send(s,{type:'joined',id:s.id,code:r.code});snapshot(r);
     }else if(m.type==='leave'){leave(s);}
     else if(m.type==='battleInit'&&s.room&&[...s.room.members][0]===s&&!s.room.battle&&Array.isArray(m.enemies)&&m.enemies.length<=10){
  const es=m.enemies;if(!es.length||!es.every(e=>e&&Number.isFinite(e.hp)&&e.hp>0&&e.hp<=100000&&Number.isFinite(e.x)&&Number.isFinite(e.z)))return;
