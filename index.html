@@ -125,7 +125,9 @@ if(!data.skills||typeof data.skills!=='object')data.skills={};
 const skillLevel=id=>Math.max(0,Math.floor(Number(data.skills[id])||0));
 const skillCost=id=>Math.ceil(skillTypes[id].base*Math.pow(1.20,skillLevel(id)));
 const maxHealth=()=>100+20*skillLevel('vitality');
-const attackPower=()=>1+skillLevel('power');
+const rarityNames=['Common','Uncommon','Rare','Epic','Legendary','Mythic'],rarityPrices=[250,500,1000,2500,5000],rarityDamage=[1,1.1,1.265,1.518,1.8975,2.46675],rarityColors=[0x999999,0x16a34a,0x3b82f6,0xa855f7,0xeab308,0xef4444];
+const weaponRarity=()=>Math.max(0,Math.min(5,Math.floor(Number(data.rarities?.[data.weapon])||0)));
+const attackPower=()=>(1+skillLevel('power'))*rarityDamage[weaponRarity()];
 const attackSpeed=()=>Math.pow(.95,skillLevel('haste'));
 function drawSkills(){
  const el=$('skills');el.innerHTML='';
@@ -215,6 +217,8 @@ function showGraphicsFailure(message){
  graphicsNotice.style.display='flex';
 }
 function safeRender(){
+ if(typeof weaponGroup!=='undefined'&&typeof data!=='undefined'){const tier=weaponRarity();if(!weaponGroup.userData.rarityLight){const light=new THREE.PointLight(0xffffff,0,2.5);weaponGroup.add(light);weaponGroup.userData.rarityLight=light;}const light=weaponGroup.userData.rarityLight;if(light.parent!==weaponGroup)weaponGroup.add(light);light.color.setHex(rarityColors[tier]);light.intensity=tier?0.4+tier*.35:0;}
+
  if(webglUnavailable)return;
  try{
   const gl=renderer.getContext();
@@ -2185,8 +2189,24 @@ function spawnBossLoot(position){
 // Every fifteenth floor is a peaceful sanctuary, never a boss encounter.
 const isWilloFloor=()=>level>0&&level%15===0;
 const isOverlordFloor=()=>level>0&&level%50===0;
-let willoSanctuary=null;
-function clearWilloSanctuary(){
+let willoSanctuary=null,forgePanel=null,forgePrompt=null,forgeInside=false;
+function closeForge(){forgePanel?.remove();forgePanel=null;forgeInside=false;}
+function clearForge(){closeForge();forgePrompt?.remove();forgePrompt=null;}
+function openForge(){
+ if(!running||!willoSanctuary||willoSanctuary.ready)return;
+ forgeInside=true;forgePanel?.remove();forgePanel=document.createElement('div');forgePanel.style.cssText='position:fixed;z-index:1200;left:50%;top:50%;transform:translate(-50%,-50%);width:min(88vw,340px);padding:20px;background:#241912;border:2px solid #c28a48;border-radius:12px;color:white;text-align:center;box-shadow:0 0 50px #ff701844';
+ const title=document.createElement('h3');title.textContent='The Forgotten Blacksmith';forgePanel.appendChild(title);
+ const quote=document.createElement('p');quote.textContent='Bring me your weapon, traveler, and awaken its sleeping power.';forgePanel.appendChild(quote);
+ const info=document.createElement('p'),buy=document.createElement('button'),exit=document.createElement('button');buy.type=exit.type='button';exit.textContent='Return to sanctuary';exit.onclick=closeForge;forgePanel.append(info,buy,exit);
+ function update(){const tier=weaponRarity();info.textContent=data.weapon+' · '+rarityNames[tier]+' · Gold: '+data.gold;info.style.color='#'+rarityColors[tier].toString(16).padStart(6,'0');buy.textContent=tier===5?'Maximum rarity':'Upgrade to '+rarityNames[tier+1]+' — '+rarityPrices[tier]+' gold';buy.disabled=tier===5||data.gold<rarityPrices[tier];}
+ buy.onclick=()=>{const tier=weaponRarity();if(!running||!willoSanctuary||willoSanctuary.ready||tier>=5||data.gold<rarityPrices[tier])return;data.gold-=rarityPrices[tier];data.rarities={...data.rarities,[data.weapon]:tier+1};persist();drawWeapons();refresh();update();};update();document.body.appendChild(forgePanel);
+}
+function updateForge(w){
+ if(!forgePrompt){forgePrompt=document.createElement('div');forgePrompt.style.cssText='position:fixed;z-index:1001;top:18%;left:50%;transform:translateX(-50%);display:flex;gap:8px';const enter=document.createElement('button'),ready=document.createElement('button');enter.type=ready.type='button';enter.textContent='Inspect hidden doorway';enter.onclick=openForge;ready.textContent='Ready / Leave sanctuary';ready.onclick=()=>{if(!w.healed||forgeInside||w.ready)return;clearWilloSanctuary();advanceDungeonFloor();};forgePrompt.append(enter,ready);document.body.appendChild(forgePrompt);}
+ const [enter,ready]=forgePrompt.children;enter.hidden=w.ready||Math.hypot(hero.position.x,hero.position.z+5)>2.3;ready.hidden=!w.healed||forgeInside;ready.disabled=!!w.ready;
+}
+
+function clearWilloSanctuary(){clearForge();
  if(!willoSanctuary)return;
  scene.remove(willoSanctuary.group);
  willoSanctuary.nameElement.remove();
@@ -2201,6 +2221,10 @@ function createWilloSanctuary(){
   const material=new THREE.MeshStandardMaterial({color,roughness:opts.roughness??.75,metalness:opts.metalness??0,emissive:opts.emissive??0x000000,emissiveIntensity:opts.emissiveIntensity??0});
   const part=new THREE.Mesh(geometry,material);part.position.set(x,y,z);group.add(part);return part;
  };
+ // Hidden forge doorway behind the fountain.
+ add(new THREE.BoxGeometry(2.6,3.2,.35),0x514754,0,1.6,-5);
+ add(new THREE.BoxGeometry(1.8,2.6,.4),0x291c16,0,1.3,-4.8);
+ add(new THREE.BoxGeometry(.12,.12,.12),0xc28a48,.65,1.25,-4.55,{emissive:0xc28a48,emissiveIntensity:.5});
  // Fountain is placed in the center so the player can approach from any direction.
  const pool=add(new THREE.CylinderGeometry(3.1,3.3,.38,28),0xb2a7c1,0,.16,0);
  add(new THREE.CylinderGeometry(2.78,2.78,.08,28),0x4bb9e6,0,.39,0,{metalness:.3,emissive:0x087caa,emissiveIntensity:.6});
@@ -2249,15 +2273,12 @@ function updateWilloSanctuary(dt){
  w.ring.rotation.z+=dt*.18;
  w.sparkle.rotation.y+=dt;
  w.sparkle.position.y=3.75+Math.sin(performance.now()*.002)*.12;
- if(w.healed){
-  w.finishTimer-=dt;
-  if(w.finishTimer<=0){clearWilloSanctuary();advanceDungeonFloor()}
-  return;
- }
+ updateForge(w);
+ if(w.healed)return;
  if(Math.hypot(hero.position.x,hero.position.z)<2.9){
   const before=hp;hp=Math.min(maxHealth(),hp+50);
   w.healed=true;w.finishTimer=3.2;
-  $('message').textContent='Princess Willo blesses you with healing water! +'+Math.round(hp-before)+' health. Next floor in a moment…';
+  $('message').textContent='Princess Willo blesses you with healing water! +'+Math.round(hp-before)+' health. Explore the sanctuary or select Ready to continue.';
   refresh();
  }
 }
@@ -2359,7 +2380,7 @@ function spawn(){
  }
  refresh();
 }
-function show(message){clearMysteryDoors();clearMonsterShots();setPaused(false);clearPlayerProjectiles();clearBossLoot();bellStaff.rotation.set(0,0,0);drawLeaderboard();resetStick();running=false;document.body.classList.add('menu-open');$('panel').style.display='flex';window.scrollTo(0,0);$('controls').style.display='none';$('message').textContent=message;fullscreenAttempted=false;void exitGameFullscreen();scheduleGameViewport();refresh()}
+function show(message){clearForge();clearMysteryDoors();clearMonsterShots();setPaused(false);clearPlayerProjectiles();clearBossLoot();bellStaff.rotation.set(0,0,0);drawLeaderboard();resetStick();running=false;document.body.classList.add('menu-open');$('panel').style.display='flex';window.scrollTo(0,0);$('controls').style.display='none';$('message').textContent=message;fullscreenAttempted=false;void exitGameFullscreen();scheduleGameViewport();refresh()}
 let paused=false,pauseStarted=0;
 function setPaused(next){
  if(!running&&next)return;
