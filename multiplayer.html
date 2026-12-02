@@ -93,10 +93,13 @@ function leaderboardEntries(){
 function leaderboardPlayerName(){
  return ($('leaderboardName')?.value||'Adventurer').trim().slice(0,20)||'Adventurer';
 }
-function drawLeaderboard(){
+let globalLeaderboard=[];
+ const leaderboardURL='https://shadow-dungeons-online.onrender.com/leaderboard';
+ async function syncLeaderboard(entry){try{const res=await fetch(leaderboardURL,entry?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(entry)}:{cache:'no-store'});if(!res.ok)return;const payload=await res.json();if(Array.isArray(payload.entries)){globalLeaderboard=payload.entries;drawLeaderboard();}}catch{}}
+ function drawLeaderboard(){
  const host=$('leaderboardRows');if(!host)return;
  host.replaceChildren();
- const entries=leaderboardEntries();
+ const merged=new Map();for(const e of [...leaderboardEntries(),...globalLeaderboard]){const k=e.name.toLowerCase();if(!merged.has(k)||merged.get(k).floor<e.floor)merged.set(k,e);}const entries=[...merged.values()].sort((a,b)=>b.floor-a.floor||a.name.localeCompare(b.name));
  if(!entries.length){const empty=document.createElement('p');empty.textContent='No records yet. Enter the dungeon to claim the first spot!';host.append(empty);return}
  for(const [i,entry] of entries.entries()){
   const row=document.createElement('div');row.className='leaderboard-row';
@@ -112,7 +115,7 @@ function recordLeaderboardFloor(floor){
  else entries.push({name,floor});
  entries.sort((a,b)=>b.floor-a.floor||a.name.localeCompare(b.name));
  try{localStorage.setItem(leaderboardKey,JSON.stringify(entries.slice(0,20)))}catch{}
- drawLeaderboard();
+ drawLeaderboard();syncLeaderboard({name,floor});
 }
 let data={gold:0,aura:false,weapon:'sword',ownedWeapons:['sword'],character:'reaper',skills:{},menuTheme:'moonlit',...saved()},level=1,hp=100,enemies=[],running=false,lastAttack=0,lastSpecial=-100000,lastCharacterAttack=-100000,invuln=0,dashCooldown=0,dashTime=0,dashX=0,dashZ=0;
 const skillTypes={
@@ -4055,6 +4058,6 @@ function mpAvatar(p){
  if(/^[A-F0-9]{12}$/.test(inviteCode)){$('mpCode').value=inviteCode;mpStatus('Room invitation received. Choose your player name in the main menu and select Join Room.');}
 
  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&mp.retry){mp.retry=false;mpConnect('join')}});
+syncLeaderboard();for(const entry of leaderboardEntries())syncLeaderboard(entry);setInterval(()=>syncLeaderboard(),30000);
 frame();
-
 </script></body></html>
