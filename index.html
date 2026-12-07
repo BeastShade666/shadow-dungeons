@@ -30,6 +30,7 @@
       <h2>⚔ Shadow Dungeons</h2>
       <p id="message">Enter the dungeon. Defeat enemies, collect gold, and return stronger.</p>
       <p id="wallet"></p>
+      <section id="multiplayerPanel" aria-label="Online multiplayer party" style="padding:12px;border:1px solid #7561a0;border-radius:10px;margin:8px 0;color:white;background:#211a30;scroll-margin-top:16px"><strong>ONLINE PARTY · Android + iPhone</strong><p>Create a room or join a friend on Android or iPhone. Both players use the same room code.</p><input id="mpCode" maxlength="12" placeholder="Room code" aria-label="Room code"><button id="mpCreate">Create Room</button> <button id="mpJoin" type="button">Join Room</button> <button id="mpLeave">Leave Room</button> <button type="button" id="mpInvite" disabled>Share Room Invite</button><input id="mpInviteUrl" readonly hidden aria-label="Room invite link" style="width:100%;user-select:text"><p id="mpInviteFeedback" aria-live="polite"></p><p id="mpStatus" role="status">Loading multiplayer… If these buttons do not respond, open this link in Safari or Chrome and reload.</p></section>
       <section class="leaderboard" aria-label="Highest floor leaderboard">
         <h3>🏆 Highest Floor Leaderboard</h3>
         <p class="leaderboard-note">Local rankings on this device. Online rankings need a shared game server.</p>
@@ -3995,10 +3996,7 @@ function frame(){
  function mpDisposeVisual(v){scene.remove(v.obj);v.obj.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.dispose();}});}
  function mpSend(m){if(mp.socket?.readyState===WebSocket.OPEN)mp.socket.send(JSON.stringify(m))}
  function mpApply(){if(!running||!mp.battle)return; if(!mp.initialized){enemies.forEach((e,i)=>e.mpId=i);mp.initialized=true;} for(const e of [...enemies]){const b=mp.battle.enemies[e.mpId];if(!b||b.hp<=0){removeEnemyHealthBar(e);scene.remove(e.obj);disposeTransientObject(e.obj);enemies.splice(enemies.indexOf(e),1);continue;}e.hp=b.hp;updateEnemyHealthBar(e);if(mp.host!==mp.id){e.obj.position.x=b.x;e.obj.position.z=b.z;}}if(mp.battle.cleared&&!mp.cleared){mp.cleared=true;mpStatus('Shared battle cleared! Next floor shortly.');}}
- const mpPanel=document.createElement('section');
- mpPanel.style.cssText='padding:12px;border:1px solid #7561a0;border-radius:10px;margin:8px 0;color:white;background:#211a30';
- mpPanel.innerHTML='<strong>ONLINE PARTY — battle alpha</strong><p>Shared battles, automatic floor progression and party gold. Experimental co-op.</p><input id="mpName" maxlength="24" placeholder="Player name" aria-label="Player name"><input id="mpCode" maxlength="12" placeholder="Room code" aria-label="Room code"><button id="mpCreate">Create Room</button> <button id="mpJoin">Join Room</button> <button id="mpLeave">Leave Room</button> <button type="button" id="mpInvite" disabled>Share Room Invite</button><input id="mpInviteUrl" readonly hidden aria-label="Room invite link" style="width:100%;user-select:text"><p id="mpInviteFeedback" aria-live="polite"></p><p id="mpStatus" role="status">Offline</p>';
- $('start').insertAdjacentElement('afterend',mpPanel);
+ const mpPanel=$('multiplayerPanel');
  $('mpName').value=leaderboardPlayerName();
  $('leaderboardName').addEventListener('input',()=>{$('mpName').value=leaderboardPlayerName()});
  $('mpName').readOnly=true;
@@ -4091,6 +4089,7 @@ function mpAvatar(p){
   if(!code||mp.socket?.readyState!==WebSocket.OPEN){mpStatus('Connect to a room first.');return;}
   const url=new URL('https://beastshade666.github.io/shadow-dungeons/multiplayer.html');
   url.searchParams.set('room',code);
+  url.searchParams.set('v','crossplay-invite-20261207');
   const field=$('mpInviteUrl');field.value=url.href;field.hidden=false;
   if(navigator.share){
    try{await navigator.share({title:'Shadow Dungeons',text:'Join my dungeon party!',url:url.href});$('mpInviteFeedback').textContent='Invitation shared.';return;}
@@ -4100,7 +4099,7 @@ function mpAvatar(p){
   catch{field.focus();field.select();$('mpInviteFeedback').textContent='Copy the selected link manually.';}
  };
  const inviteCode=(new URLSearchParams(location.search).get('room')||'').toUpperCase();
- if(/^[A-F0-9]{12}$/.test(inviteCode)){$('mpCode').value=inviteCode;mpStatus('Room invitation received. Choose your player name in the main menu and select Join Room.');}
+ if(/^[A-F0-9]{12}$/.test(inviteCode)){$('mpCode').value=inviteCode;mpPanel.setAttribute('tabindex','-1');$('mpJoin').textContent='Join Invited Room';mpStatus('You are invited! Enter your player name below, then tap Join Invited Room. After joining, tap Enter Dungeon.');requestAnimationFrame(()=>{mpPanel.scrollIntoView({block:'center'});mpPanel.focus({preventScroll:true});});}else mpStatus('Ready — create a room or enter a room code to join.');
 
  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&mp.retry){mp.retry=false;mpConnect('join')}});
 syncLeaderboard();for(const entry of leaderboardEntries())syncLeaderboard(entry);setInterval(()=>syncLeaderboard(),30000);
