@@ -3997,9 +3997,6 @@ function frame(){
  function mpSend(m){if(mp.socket?.readyState===WebSocket.OPEN)mp.socket.send(JSON.stringify(m))}
  function mpApply(){if(!running||!mp.battle)return; if(!mp.initialized){enemies.forEach((e,i)=>e.mpId=i);mp.initialized=true;} for(const e of [...enemies]){const b=mp.battle.enemies[e.mpId];if(!b||b.hp<=0){removeEnemyHealthBar(e);scene.remove(e.obj);disposeTransientObject(e.obj);enemies.splice(enemies.indexOf(e),1);continue;}e.hp=b.hp;updateEnemyHealthBar(e);if(mp.host!==mp.id){e.obj.position.x=b.x;e.obj.position.z=b.z;}}if(mp.battle.cleared&&!mp.cleared){mp.cleared=true;mpStatus('Shared battle cleared! Next floor shortly.');}}
  const mpPanel=$('multiplayerPanel');
- $('mpName').value=leaderboardPlayerName();
- $('leaderboardName').addEventListener('input',()=>{$('mpName').value=leaderboardPlayerName()});
- $('mpName').readOnly=true;
  const mpHud=document.createElement('div');mpHud.style.cssText='position:fixed;top:8px;right:8px;z-index:1000;background:#201a30e8;color:white;padding:8px;border-radius:8px;font:12px system-ui;display:none;max-width:45vw;pointer-events:none';document.body.appendChild(mpHud);
  function mpStatus(t){$('mpInvite').disabled=!mp.code;if(!mp.code){$('mpInviteUrl').hidden=true;$('mpInviteUrl').value='';}$('mpStatus').textContent=t;mpHud.textContent=t;mpHud.style.display=mp.code?'block':'none'}
  function mpRemove(id){const p=mp.peers.get(id);if(!p)return;scene.remove(p.mesh);p.mesh.traverse(o=>{if(o.userData.mpOwned){o.geometry?.dispose();o.material?.dispose();}});mp.peers.delete(id)}
