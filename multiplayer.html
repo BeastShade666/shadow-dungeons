@@ -76,7 +76,7 @@
       <p id="weaponStatus" role="status" aria-live="polite"></p>
       <button id="start" type="button">Enter Dungeon</button>
       <p id="fullscreenInstallHint" hidden><small>iPhone fullscreen: in Safari choose Share → Add to Home Screen, then launch Shadow Dungeons from its icon.</small></p>
-      <p class="menu-controls-help"><small>Move: WASD / arrow keys • Attack: Space • Special: Q • Character attack: E • Dash: Shift or mobile DASH button • Auto aim: nearest enemy in range • Mobile: touch and drag anywhere in the lower-left half to move; swipe the remaining open game view to rotate</small></p>
+      <p class="menu-controls-help"><small>Move: WASD / arrow keys • Attack: Space • Special: Q • Character attack: E • Dash: Shift or mobile DASH button • Auto aim: nearest enemy in range • Mobile: touch and drag anywhere in the lower-left half to move; swipe the remaining open game view to rotate • 🎮 Controller: left stick / D-pad move • right stick camera • RT attack • B or RB dash • X special • Y or LB character attack • Start enter / pause</small></p>
     </section>
   </div>
   <footer class="menu-preview-footer">Choose your hero. Upgrade your skills. Conquer the dungeon.</footer>
@@ -1303,6 +1303,38 @@ function animateAura(t){
  auraLight.intensity=.85+Math.sin(t*3.4)*.22;
 }
 const keys=new Set();addEventListener('keydown',e=>{if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();keys.add(e.code);if(e.code==='Space'){unlockAudio();attack()}if(e.code==='KeyQ'&&!e.repeat){unlockAudio();specialAttack()}if(e.code==='KeyE'&&!e.repeat){unlockAudio();characterAttack()}if((e.code==='ShiftLeft'||e.code==='ShiftRight')&&!e.repeat)dash()});addEventListener('keyup',e=>keys.delete(e.code));
+// Bluetooth / USB controllers (standard Gamepad API mapping: Xbox, PlayStation, Switch Pro, most Android pads).
+// Left stick or D-pad: move · Right stick: camera · RT: attack (hold) · B / RB: dash
+// X: special · Y / LB: character attack · Start: enter dungeon / pause.
+const gp={x:0,z:0,attack:false,prev:[],last:0,connected:false};
+function gpStick(ax,ay,dead=.18){const m=Math.hypot(ax,ay);if(m<dead)return [0,0];const s=Math.min(1,(m-dead)/(1-dead))/m;return [ax*s,ay*s]}
+function pollGamepad(){
+ const now=performance.now(),dt=Math.min(.05,gp.last?(now-gp.last)/1000:0);gp.last=now;
+ const pads=navigator.getGamepads?[...navigator.getGamepads()].filter(Boolean):[];
+ const pad=pads.find(p=>p.mapping==='standard')||pads[0];
+ if(!pad){gp.x=gp.z=0;gp.attack=false;gp.prev=[];return}
+ const held=i=>!!(pad.buttons[i]&&(pad.buttons[i].pressed||pad.buttons[i].value>.5));
+ const pressed=i=>held(i)&&!gp.prev[i];
+ let [x,z]=gpStick(pad.axes[0]||0,pad.axes[1]||0);
+ x+=Number(held(15))-Number(held(14));z+=Number(held(13))-Number(held(12));
+ gp.x=x;gp.z=z;
+ const [rx,ry]=gpStick(pad.axes[2]||0,pad.axes[3]||0);
+ if(running&&!paused&&(rx||ry)){cameraYaw-=rx*dt*2.6;cameraPitch=THREE.MathUtils.clamp(cameraPitch+ry*dt*1.6,.23,1.18)}
+ if(pressed(9)){
+  if(running)setPaused(!paused);
+  else if($('panel').style.display!=='none'){unlockAudio();$('start').click()}
+ }
+ if(running&&!paused){
+  gp.attack=held(7);
+  if(pressed(7)){unlockAudio();attack()}
+  if(pressed(1)||pressed(5))dash();
+  if(pressed(2)){unlockAudio();specialAttack()}
+  if(pressed(3)||pressed(4)){unlockAudio();characterAttack()}
+ }else gp.attack=false;
+ gp.prev=pad.buttons.map((_,i)=>held(i));
+}
+addEventListener('gamepadconnected',e=>{gp.connected=true;gp.prev=[];$('message').textContent='🎮 Controller connected: press Start to enter the dungeon.'});
+addEventListener('gamepaddisconnected',()=>{gp.x=gp.z=0;gp.attack=false;if(running&&!paused)setPaused(true)});
 // Invisible floating joystick: any press in the lower-left play area becomes its origin.
 const joystick=$('joystick'),joy={x:0,z:0};
 let joystickPointer=null,joystickOriginX=0,joystickOriginY=0,joystickRadius=48;
@@ -3837,8 +3869,8 @@ function hurtHero(amount){
 }
 function dash(){if(spectating)return;
  if(!running||paused||webRootTime>0||dashCooldown>0||dashTime>0)return;
- let x=Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'))+joy.x;
- let z=Number(keys.has('KeyS')||keys.has('ArrowDown'))-Number(keys.has('KeyW')||keys.has('ArrowUp'))+joy.z;
+ let x=Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'))+joy.x+gp.x;
+ let z=Number(keys.has('KeyS')||keys.has('ArrowDown'))-Number(keys.has('KeyW')||keys.has('ArrowUp'))+joy.z+gp.z;
  const length=Math.hypot(x,z);
  if(length<.1){x=Math.sin(hero.rotation.y);z=Math.cos(hero.rotation.y)}
  else{x/=length;z/=length}
@@ -3864,6 +3896,7 @@ function monsterInstantAttack(e,dist){
 }
 function frame(){
  requestAnimationFrame(frame);
+ pollGamepad();
  const perfNow=performance.now();
  if(!running||paused||document.hidden){perfWindowStart=0;perfFrameCount=0;}
  else if(!perfWindowStart){perfWindowStart=perfNow;perfFrameCount=0;}
@@ -3893,10 +3926,10 @@ function frame(){
  if(paused){safeRender();return;}
  bodyMoveTarget=0;
  if(running){
-  if(attackHeld)attack();
+  if(attackHeld||gp.attack)attack();
 
-  let x=Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'))+joy.x;
-  let z=Number(keys.has('KeyS')||keys.has('ArrowDown'))-Number(keys.has('KeyW')||keys.has('ArrowUp'))+joy.z;
+  let x=Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'))+joy.x+gp.x;
+  let z=Number(keys.has('KeyS')||keys.has('ArrowDown'))-Number(keys.has('KeyW')||keys.has('ArrowUp'))+joy.z+gp.z;
   const len=Math.max(1,Math.hypot(x,z));x/=len;z/=len;
   ({x,z}=cameraRelativeMove(x,z));
   const oldX=hero.position.x,oldZ=hero.position.z;
