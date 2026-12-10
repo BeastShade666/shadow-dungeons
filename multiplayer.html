@@ -73,6 +73,7 @@
       <div id="skills"></div>
       <h3 class="section-title">🗡 Weapons</h3>
       <div id="weapons"></div>
+      <p id="weaponStatus" role="status" aria-live="polite"></p>
       <button id="start" type="button">Enter Dungeon</button>
       <p id="fullscreenInstallHint" hidden><small>iPhone fullscreen: in Safari choose Share → Add to Home Screen, then launch Shadow Dungeons from its icon.</small></p>
       <p class="menu-controls-help"><small>Move: WASD / arrow keys • Attack: Space • Special: Q • Character attack: E • Dash: Shift or mobile DASH button • Auto aim: nearest enemy in range • Mobile: touch and drag anywhere in the lower-left half to move; swipe the remaining open game view to rotate</small></p>
@@ -1207,10 +1208,10 @@ function drawWeapons(){
  if(data.weapon==='spear')data.weapon='bow';if(!weapons[data.weapon])data.weapon='sword';if(data.ownedWeapons.includes('spear')&&!data.ownedWeapons.includes('bow'))data.ownedWeapons.push('bow');
  for(const [id,w] of Object.entries(weapons)){
   const owned=data.ownedWeapons.includes(id),selected=data.weapon===id;
-  const b=document.createElement('button');b.className=selected?'selected':'';
+  const b=document.createElement('button');b.className=selected?'selected':'';b.disabled=!owned&&data.gold<w.price;
   b.textContent=w.name+' · '+(selected?'Equipped':owned?'Equip':w.price+' gold');
   b.onclick=()=>{
-   if(!owned){if(data.gold<w.price){$('message').textContent='Not enough gold for '+w.name;return}data.gold-=w.price;data.ownedWeapons.push(id)}
+   if(!owned){if(data.gold<w.price){$('weaponStatus').textContent='Not enough gold for '+w.name;return}data.gold-=w.price;data.ownedWeapons.push(id)}$('weaponStatus').textContent=(owned?'Equipped ':'Bought and equipped ')+w.name;
    data.weapon=id;persist();if(data.weapon==='spear')data.weapon='bow';if(Array.isArray(data.ownedWeapons)&&data.ownedWeapons.includes('spear')&&!data.ownedWeapons.includes('bow'))data.ownedWeapons.push('bow');buildWeapon();drawWeapons();drawSkills();drawAuras();refresh();
   };
   el.appendChild(b);
